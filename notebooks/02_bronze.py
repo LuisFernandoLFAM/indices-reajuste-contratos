@@ -128,10 +128,12 @@ print(f"{len(selecionados)} índice(s): {', '.join(c['chave'] for c in seleciona
 # MAGIC | Resposta da API | Tratamento |
 # MAGIC | --- | --- |
 # MAGIC | `200` com registros | Grava a resposta **byte a byte** na landing |
-# MAGIC | `429` ou `5xx` | Nova tentativa com espera crescente (até 6 tentativas) |
+# MAGIC | `304` sem corpo, `429` ou `5xx` | Nova tentativa com espera crescente (até 6 tentativas). O `304` sem corpo é uma instabilidade intermitente do servidor do Banco Central: a mesma consulta responde `200` minutos depois |
 # MAGIC | `404` "Value(s) not found" no **ano corrente** | Ausência legítima (o ano ainda não tem dados publicados): registra e segue, sem arquivo |
 # MAGIC | `404` em **ano passado** | Falha: um ano encerrado precisa ter dados |
-# MAGIC | `304` sem corpo, `200` vazio ou qualquer outra resposta | **Falha.** Uma resposta vazia nunca é tratada como "zero registros" |
+# MAGIC | `304` persistente, `200` vazio ou qualquer outra resposta | **Falha.** Uma resposta vazia nunca é tratada como "zero registros" |
+# MAGIC
+# MAGIC **Janela de datas:** no ano corrente, `dataFinal` é a data de hoje, e não 31/12. A consulta pede só o período que já existe.
 # MAGIC
 # MAGIC **Por que gravar byte a byte:** a landing guarda exatamente o que a API entregou. Se uma regra da Silver mudar,
 # MAGIC o reprocessamento parte do dado original, sem nova chamada à API.
@@ -149,10 +151,10 @@ class SemDadosAinda(Exception):
 
 
 def chamar(url, params=None, tentativas=6):
-    """GET com novas tentativas para 429 e 5xx."""
+    """GET com novas tentativas para 304 (sem corpo, instabilidade do servidor), 429 e 5xx."""
     for i in range(tentativas):
         r = requests.get(url, params=params, timeout=60)
-        if r.status_code == 429 or r.status_code >= 500:
+        if r.status_code in (304, 429) or r.status_code >= 500:
             espera = min(2 ** i, 30)
             print(f"    {r.status_code}: nova tentativa em {espera}s")
             time.sleep(espera)
@@ -172,7 +174,8 @@ def gravar(destino, conteudo):
 
 def extrair_bcb(cfg, ano):
     """Uma consulta por índice e ano. Devolve (arquivo, registros)."""
-    params = {"formato": "json", "dataInicial": f"01/01/{ano}", "dataFinal": f"31/12/{ano}"}
+    fim = min(date(ano, 12, 31), HOJE)   # no ano corrente, a janela termina hoje (sem datas futuras)
+    params = {"formato": "json", "dataInicial": f"01/01/{ano}", "dataFinal": fim.strftime("%d/%m/%Y")}
     r = chamar(URL_BCB.format(codigo=cfg["codigo"]), params)
 
     if r.status_code == 404 and "Value(s) not found" in r.text:
@@ -273,7 +276,8 @@ print(f"{len(gravados)} arquivo(s) conferido(s) contra a API.")
 # MAGIC **Colunas de linhagem acrescentadas:** `_arquivo` (caminho de origem, de onde a Silver extrai índice e data de extração) e `_carregado_em`.
 # MAGIC
 # MAGIC **Grão da Bronze:** no BCB, uma linha por registro da API (índice × data × extração). No Ipeadata, uma linha por arquivo,
-# MAGIC com os registros no array `value`; a Silver abre esse array (`explode`).
+# MAGIC com os registros no campo `value`. Como os tipos não são inferidos, esse campo fica gravado como **texto JSON**;
+# MAGIC a Silver converte o texto em array (`from_json`) e abre um registro por linha (`explode`).
 
 # COMMAND ----------
 
@@ -311,7 +315,9 @@ print(f"Carga concluída em {TABELA}.")
 from urllib.parse import unquote
 
 bronze = spark.table(TABELA)
-registros = F.lit(1) if FONTE == "bcb" else F.size("value")
+# bcb: uma linha por registro. ipea: o array "value" fica guardado como texto JSON (inferColumnTypes = false),
+# então a contagem converte o texto para array só aqui, sem alterar o dado gravado.
+registros = F.lit(1) if FONTE == "bcb" else F.size(F.from_json("value", "array<string>"))
 
 # _metadata.file_path pode vir com prefixo "dbfs:" e com caracteres codificados (ex.: "=" como "%3D")
 por_arquivo = {unquote(r["_arquivo"]).removeprefix("dbfs:"): r["n"]
