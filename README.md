@@ -2,7 +2,9 @@
 
 Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, dólar e outros) no Databricks Free Edition. O pipeline busca as séries nas APIs do **Banco Central (SGS)** e do **Ipeadata**, organiza tudo em camadas (landing, Bronze, Silver e Gold) e entrega tabelas prontas para o analista de Compras e Contratos responder: **qual índice encarece mais um contrato, em qualquer período que ele escolher?**
 
-> **Status:** em construção (projeto final da trilha Engenheiro de Dados Pleno, curso Lakehouse Sísmico). As seções marcadas com _(a preencher)_ são completadas camada por camada, com os números reais de cada execução.
+> **Contexto:** desafio técnico de Engenharia de Dados (nível Pleno) da EmpregaDados.
+>
+> **Status:** em construção. As seções marcadas com _(a preencher)_ são completadas camada por camada, com os números reais de cada execução.
 
 ---
 
@@ -158,7 +160,7 @@ _(a preencher)_
 ## Veja também
 
 - [compras-fab-pncp](https://github.com/LuisFernandoLFAM/compras-fab-pncp): pipeline das compras públicas da Força Aérea Brasileira (PNCP). Este projeto olha o outro lado do contrato: o reajuste.
-- [lakehouse-sismico](https://github.com/LuisFernandoLFAM/lakehouse-sismico): os desafios do curso Lakehouse Sísmico.
+- [lakehouse-sismico](https://github.com/LuisFernandoLFAM/lakehouse-sismico): pipeline de dados sísmicos (USGS e EMSC) no Databricks, com arquitetura medalhão e Job em bundle.
 
 ---
 
