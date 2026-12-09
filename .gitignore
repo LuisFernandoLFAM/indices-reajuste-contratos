@@ -1,0 +1,18 @@
+# Estado local do Databricks Asset Bundle (nunca vai para o Git)
+.databricks/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Segredos e configuração local
+.env
+*.env
+.databrickscfg
+
+# Sistema operacional e editor
+.DS_Store
+Thumbs.db
+.vscode/settings.json
