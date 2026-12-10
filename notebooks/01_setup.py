@@ -67,8 +67,8 @@ display(spark.sql(f"SHOW SCHEMAS IN {CATALOGO}"))
 # MAGIC
 # MAGIC ```
 # MAGIC /Volumes/reajuste/bronze/landing/
-# MAGIC     bcb/<indice>/ano=<ano>/extracao=<AAAA-MM-DD>.json
-# MAGIC     ipea/<indice>/extracao=<AAAA-MM-DD>.json
+# MAGIC     bcb/<indice>/ano=<ano>/extracao=<AAAA-MM-DD_HHMMSS>.json
+# MAGIC     ipea/<indice>/extracao=<AAAA-MM-DD_HHMMSS>.json
 # MAGIC ```
 
 # COMMAND ----------

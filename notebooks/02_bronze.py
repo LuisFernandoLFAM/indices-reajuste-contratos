@@ -18,13 +18,14 @@
 # MAGIC
 # MAGIC | Fonte | Landing | Tabela | Checkpoint |
 # MAGIC | --- | --- | --- | --- |
-# MAGIC | `bcb` | `landing/bcb/<indice>/ano=<ano>/extracao=<data>.json` | `bronze.bcb_raw` | `checkpoints/bcb_raw` |
-# MAGIC | `ipea` | `landing/ipea/<indice>/extracao=<data>.json` | `bronze.ipea_raw` | `checkpoints/ipea_raw` |
+# MAGIC | `bcb` | `landing/bcb/<indice>/ano=<ano>/extracao=<data>_<hora>.json` | `bronze.bcb_raw` | `checkpoints/bcb_raw` |
+# MAGIC | `ipea` | `landing/ipea/<indice>/extracao=<data>_<hora>.json` | `bronze.ipea_raw` | `checkpoints/ipea_raw` |
 # MAGIC
-# MAGIC **Por que a data de extração no nome do arquivo:** o ano corrente muda todo dia (meses novos, valores revisados).
-# MAGIC O Auto Loader não relê um arquivo que já processou, mesmo que ele seja sobrescrito. Com a data no nome, cada dia gera um arquivo novo,
-# MAGIC e a Bronze guarda o histórico de cada extração. Rodar duas vezes no mesmo dia sobrescreve o arquivo do dia, sem duplicar a carga.
-# MAGIC A Silver decide qual valor vale para cada índice e data (o da extração mais recente).
+# MAGIC **Por que a data e a hora da extração no nome do arquivo:** o ano corrente muda todo dia (meses novos, valores revisados)
+# MAGIC e pode mudar dentro do mesmo dia (o câmbio ganha a cotação do dia à tarde). O Auto Loader não relê um arquivo que já processou,
+# MAGIC mesmo que ele seja sobrescrito. Com data e hora (UTC, `AAAA-MM-DD_HHMMSS`) no nome, cada execução gera um arquivo novo,
+# MAGIC nenhum dado novo fica para trás e a Bronze guarda o histórico de cada extração.
+# MAGIC A Silver decide qual valor vale para cada índice e data (o da extração mais recente, pela data e hora do nome do arquivo).
 
 # COMMAND ----------
 
@@ -50,7 +51,7 @@
 import json
 import os
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 
 import requests
 
@@ -66,8 +67,9 @@ INDICE   = dbutils.widgets.get("indice").strip().lower()
 ANOS_TXT = dbutils.widgets.get("anos").strip().lower()
 EXTRAIR  = dbutils.widgets.get("extrair") == "sim"
 
-HOJE     = date.today()
-EXTRACAO = HOJE.isoformat()
+AGORA    = datetime.now(timezone.utc)                # o serverless roda em UTC; o nome do arquivo também
+HOJE     = AGORA.date()
+EXTRACAO = AGORA.strftime("%Y-%m-%d_%H%M%S")       # data e hora: cada execução grava um arquivo novo
 
 
 def resolver_anos(texto):

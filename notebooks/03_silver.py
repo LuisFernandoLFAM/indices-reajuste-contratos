@@ -86,7 +86,8 @@ print(f"Silver: {SILVER}  |  {len(CATALOGO_INDICES)} índices no catálogo  |  p
 # MAGIC | `indice` | Pasta do arquivo: `landing/bcb/<indice>/...` | Pasta do arquivo: `landing/ipea/<indice>/...` |
 # MAGIC | `data` | `to_date(data, 'dd/MM/yyyy')` | 10 primeiros caracteres de `VALDATA` (descarta o fuso) |
 # MAGIC | `valor_texto` | `valor` (já é texto) | `VALVALOR`, depois de abrir o array `value` |
-# MAGIC | `data_extracao` | Nome do arquivo: `extracao=AAAA-MM-DD.json` | Idem |
+# MAGIC | `data_extracao` | Nome do arquivo: `extracao=AAAA-MM-DD_HHMMSS.json` (só a data) | Idem |
+# MAGIC | `versao_extracao` | Nome do arquivo: data e hora (`AAAA-MM-DD_HHMMSS`), para ordenar extrações do mesmo dia | Idem |
 # MAGIC
 # MAGIC **Ipeadata:** o campo `value` está gravado na Bronze como texto JSON. O `from_json` converte o texto em array,
 # MAGIC e o `explode` gera uma linha por registro (de uma linha por arquivo para uma linha por mês).
@@ -99,6 +100,9 @@ print(f"Silver: {SILVER}  |  {len(CATALOGO_INDICES)} índices no catálogo  |  p
 
 RE_INDICE   = r"/landing/(?:bcb|ipea)/([^/]+)/"
 RE_EXTRACAO = r"extracao(?:=|%3D)([0-9]{4}-[0-9]{2}-[0-9]{2})"   # [0-9] e não \d: a barra seria removida dentro do texto SQL
+# Versão completa (data e hora). Arquivos antigos só têm a data; como texto, "2026-12-10" < "2026-12-10_174012",
+# então a comparação continua correta entre os dois formatos.
+RE_VERSAO   = r"extracao(?:=|%3D)([0-9]{4}-[0-9]{2}-[0-9]{2}(?:_[0-9]{6})?)"
 
 ESQUEMA_IPEA = "array<struct<SERCODIGO:string, VALDATA:string, VALVALOR:string>>"
 
@@ -109,6 +113,7 @@ spark.sql(f"""
          to_date(data, 'dd/MM/yyyy')                         AS data,
          valor                                               AS valor_texto,
          to_date(regexp_extract(_arquivo, '{RE_EXTRACAO}', 1)) AS data_extracao,
+         regexp_extract(_arquivo, '{RE_VERSAO}', 1)          AS versao_extracao,
          _arquivo,
          _carregado_em
   FROM {BRONZE_BCB}
@@ -118,6 +123,7 @@ spark.sql(f"""
          to_date(substring(registro.VALDATA, 1, 10)),
          registro.VALVALOR,
          to_date(regexp_extract(_arquivo, '{RE_EXTRACAO}', 1)),
+         regexp_extract(_arquivo, '{RE_VERSAO}', 1),
          _arquivo,
          _carregado_em
   FROM {BRONZE_IPEA}
@@ -166,7 +172,7 @@ display(spark.sql(f"""
 # MAGIC
 # MAGIC A Bronze guarda **todas** as extrações: o mesmo IPCA de março de 2026 aparece uma vez por dia em que o ano de 2026 foi extraído.
 # MAGIC O `MERGE` exige uma única linha de origem por chave; por isso, para cada (índice, data), fica só a extração mais recente
-# MAGIC (`row_number()` ordenado por `data_extracao` e, no empate, pela hora de carga).
+# MAGIC (`row_number()` ordenado por `versao_extracao`, a data e hora do nome do arquivo, e, no empate, pela hora de carga).
 
 # COMMAND ----------
 
@@ -174,7 +180,7 @@ spark.sql(f"""
   CREATE OR REPLACE TEMP VIEW ultima_extracao AS
   SELECT * FROM (
     SELECT *, row_number() OVER (PARTITION BY indice, data
-                                 ORDER BY data_extracao DESC, _carregado_em DESC) AS ordem
+                                 ORDER BY versao_extracao DESC, _carregado_em DESC) AS ordem
     FROM bronze_unificada
     WHERE data >= DATE'{INICIO}'
   ) WHERE ordem = 1
@@ -199,7 +205,7 @@ spark.sql("""
   SELECT fonte, indice, data, valor_texto,
          try_cast(valor_texto AS DECIMAL(18,8))               AS valor,
          date_trunc('MONTH', data) < date_trunc('MONTH', current_date()) AS mes_fechado,
-         data_extracao, _arquivo
+         data_extracao, versao_extracao, _arquivo
   FROM ultima_extracao
 """)
 
@@ -331,7 +337,7 @@ spark.sql(f"""
   SELECT s.* FROM fonte_silver s
   LEFT JOIN {SILVER} t ON t.indice = s.indice AND t.data = s.data
   WHERE t.indice IS NULL
-     OR (s.data_extracao > t.data_extracao AND s.valor <> t.valor)
+     OR (s.versao_extracao > regexp_extract(t._arquivo, '{RE_VERSAO}', 1) AND s.valor <> t.valor)
      OR s.mes_fechado <> t.mes_fechado
 """)
 print(f"{spark.table('mudancas').count()} chave(s) nova(s) ou alterada(s) nesta execução")
@@ -340,7 +346,7 @@ SQL_MERGE = f"""
   MERGE INTO {SILVER} AS t
   USING mudancas AS s
     ON t.indice = s.indice AND t.data = s.data
-  WHEN MATCHED AND ((s.data_extracao > t.data_extracao AND s.valor <> t.valor)
+  WHEN MATCHED AND ((s.versao_extracao > regexp_extract(t._arquivo, '{RE_VERSAO}', 1) AND s.valor <> t.valor)
                     OR s.mes_fechado <> t.mes_fechado) THEN
     UPDATE SET t.valor = s.valor, t.mes_fechado = s.mes_fechado, t.data_extracao = s.data_extracao,
                t._arquivo = s._arquivo, t._atualizado_em = current_timestamp()
