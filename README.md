@@ -4,13 +4,16 @@ Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e ou
 
 > **Contexto:** desafio técnico de Engenharia de Dados (nível Pleno) da EmpregaDados.
 
-![Job com as 5 tarefas concluídas](docs/evidencias/01_job_5_tarefas_verdes.jpg)
+**Calculadora de reajuste:** [luisfernandolfam.github.io/indices-reajuste-contratos](https://luisfernandolfam.github.io/indices-reajuste-contratos/). Compare até 4 índices em qualquer período ou monte a fórmula paramétrica do edital (parcela fixa e peso de cada índice), com os dados da Gold.
+
+![Calculadora no modo fórmula com pesos](docs/evidencias/04_calculadora_formula.jpg)
 
 ---
 
 ## Sumário
 
 - [A pergunta e a resposta](#a-pergunta-e-a-resposta)
+- [Calculadora de reajuste](#calculadora-de-reajuste)
 - [Fontes de dados](#fontes-de-dados)
 - [Catálogo de índices](#catálogo-de-índices)
 - [Arquitetura](#arquitetura)
@@ -51,7 +54,31 @@ Todo contrato de serviço contínuo tem uma cláusula de reajuste que aponta um 
 - **Out/2026 é o último mês publicado por todos os índices de preço.** Cada índice tem uma data de divulgação; comparar meses diferentes distorceria o ranking.
 - **O INCC-DI é o índice que mais encarece contratos** no período: lidera em 12 meses e no acumulado de cinco anos (primeiro lugar em 2 dos 5 anos).
 - **O IGP-M e o IGP-DI são os mais imprevisíveis:** oscilam cerca de 2,6 vezes mais que o IPCA. O IGP-M subiu 23,14% em 2020 e chegou a 37,06% em 12 meses (mai/2021), mas fechou 2025 em −1,04%. Para quem contrata, isso é risco; para quem fornece, também.
-- **Para qualquer outro período**, a tabela `gold.indice_mensal` responde com uma divisão: número-índice do mês final ÷ número-índice do mês inicial − 1.
+- **Para qualquer outro período**, a tabela `gold.indice_mensal` responde com uma divisão: número-índice do mês final ÷ número-índice do mês inicial − 1. A [calculadora](#calculadora-de-reajuste) faz essa conta para o analista.
+
+## Calculadora de reajuste
+
+Página estática publicada no GitHub Pages: [luisfernandolfam.github.io/indices-reajuste-contratos](https://luisfernandolfam.github.io/indices-reajuste-contratos/). Não tem servidor nem banco: a última tarefa do Job grava um recorte da Gold em JSON, e a página faz as contas no navegador.
+
+| Modo | O que o analista informa | O que a página devolve |
+| --- | --- | --- |
+| **Comparar índices** | Até 4 índices, mês-base (I₀), mês do reajuste (I₁) e valor do contrato | Reajuste acumulado, valor reajustado e acréscimo de cada índice; maior e menor reajuste e a diferença em R$ |
+| **Fórmula com pesos** | Parcela fixa e peso de cada índice (até 4), copiados da cláusula de reajuste do edital | Reajuste combinado, o fator calculado passo a passo e a contribuição de cada parcela em p.p. e em R$ |
+
+A fórmula paramétrica é a usada em contratos com mais de um índice, comuns em serviços industriais e Óleo & Gás: cada índice reajusta uma parte do preço e a parcela fixa não é reajustada.
+
+```text
+R = V × [F + p₁ × (A₁/A₀) + p₂ × (B₁/B₀) + … − 1]        com F + p₁ + p₂ + … = 1
+```
+
+A página recusa o cálculo (e explica o motivo) quando os pesos não somam 1, quando um índice aparece duas vezes ou quando há peso sem índice. Também mostra o ranking de 12 meses no último mês comum e o mapa de calor da variação anual.
+
+| Etapa | Onde |
+| --- | --- |
+| Recorte da Gold em JSON, com conferência das contagens | `notebooks/05_exportar_painel.py` (tarefa `exportar_painel`) |
+| Arquivo gerado | `/Volumes/reajuste/gold/exportacoes/painel.json` |
+| Cópia publicada | `docs/data/painel.json` |
+| Página | `docs/index.html` (HTML, CSS e JavaScript, gráficos com Chart.js) |
 
 ## Fontes de dados
 
@@ -82,7 +109,7 @@ A lista de índices vive em [`config/indices.json`](config/indices.json), versio
 ## Arquitetura
 
 ```mermaid
-flowchart LR
+flowchart TD
     BCB[API Banco Central<br/>SGS] --> L[(landing<br/>JSON por fonte, índice,<br/>ano e data de extração)]
     IPEA[API Ipeadata] --> L
     L -->|Auto Loader| B1[bronze.bcb_raw]
@@ -93,23 +120,30 @@ flowchart LR
     S --> G2[gold.indice_mensal]
     G2 --> G3[gold.variacao_12m]
     G2 --> G4[gold.comparativo_anual]
+    G1 --> E[(gold.exportacoes<br/>painel.json)]
+    G2 --> E
+    G4 --> E
+    E -->|docs/data| P[Calculadora<br/>GitHub Pages]
 ```
 
-O Job `pipeline_reajuste` executa: `setup` → `bronze_bcb` e `bronze_ipea` em paralelo → `silver` → `gold`.
+O Job `pipeline_reajuste` executa: `setup` → `bronze_bcb` e `bronze_ipea` em paralelo → `silver` → `gold` → `exportar_painel`.
 
 ## Estrutura do repositório
 
 | Caminho | Conteúdo |
 | --- | --- |
 | `notebooks/00_contrato_apis.py` | Sondagem das APIs (não grava nada) |
-| `notebooks/01_setup.py` | Catálogo `reajuste`, schemas `bronze`, `silver`, `gold` e volumes `landing` e `checkpoints` |
+| `notebooks/01_setup.py` | Catálogo `reajuste`, schemas `bronze`, `silver`, `gold` e volumes `landing`, `checkpoints` e `exportacoes` |
 | `notebooks/02_bronze.py` | Extração para a landing e carga incremental na Bronze (um notebook para as duas fontes) |
 | `notebooks/03_silver.py` | Silver com contrato, regras de qualidade e MERGE idempotente |
 | `notebooks/04_gold.py` | Tabelas Gold, conferência com a Silver e a resposta |
+| `notebooks/05_exportar_painel.py` | Recorte da Gold em JSON para a calculadora |
 | `config/indices.json` | Catálogo de índices (fonte única) |
 | `databricks.yml` | Configuração do bundle |
 | `resources/pipeline_reajuste.job.yml` | Definição do Job |
-| `docs/evidencias/` | Prints das execuções |
+| `docs/index.html` | Calculadora de reajuste (GitHub Pages) |
+| `docs/data/painel.json` | Dados da calculadora, copiados do volume `gold.exportacoes` |
+| `docs/evidencias/` | Prints das execuções e da calculadora |
 
 ## Pré-requisitos
 
@@ -132,6 +166,9 @@ databricks bundle run pipeline_reajuste -p <perfil> --params anos=2016-2026
 
 # 4. Reprocessar sem chamar as APIs (prova de idempotência)
 databricks bundle run pipeline_reajuste -p <perfil> --params extrair=nao
+
+# 5. Atualizar os dados da calculadora (depois de uma execução do Job)
+databricks fs cp dbfs:/Volumes/reajuste/gold/exportacoes/painel.json docs/data/painel.json -p <perfil> --overwrite
 ```
 
 No target `dev`, o bundle aplica o prefixo `[dev <usuário>]` ao Job e pausa o agendamento diário (9h, horário de Brasília).
@@ -155,11 +192,11 @@ Arquivos JSON gravados **byte a byte**, exatamente como a API respondeu:
 
 ```text
 /Volumes/reajuste/bronze/landing/
-    bcb/<indice>/ano=<ano>/extracao=<AAAA-MM-DD>.json
-    ipea/<indice>/extracao=<AAAA-MM-DD>.json
+    bcb/<indice>/ano=<ano>/extracao=<AAAA-MM-DD_HHMMSS>.json
+    ipea/<indice>/extracao=<AAAA-MM-DD_HHMMSS>.json
 ```
 
-A data de extração no nome do arquivo faz cada dia gerar um arquivo novo (o Auto Loader não relê um arquivo já processado, mesmo sobrescrito) e mantém o histórico de cada extração. A carga inicial gravou 99 arquivos do Banco Central (9 índices × 11 anos) e 1 do Ipeadata.
+A data e a hora da extração (UTC) no nome do arquivo fazem cada execução gerar um arquivo novo (o Auto Loader não relê um arquivo já processado, mesmo sobrescrito) e mantêm o histórico de cada extração. A carga inicial gravou 99 arquivos do Banco Central (9 índices × 11 anos) e 1 do Ipeadata.
 
 ### Bronze
 
@@ -178,7 +215,7 @@ Auto Loader com `trigger(availableNow=True)`, uma tabela e um checkpoint por fon
 | --- | --- |
 | Grão | Uma linha por **índice × data** (1º dia do mês para séries mensais; dia da cotação para câmbio) |
 | Chave | (`indice`, `data`) |
-| Versão | `data_extracao`, a data do arquivo de origem; a Silver guarda a extração mais recente de cada chave |
+| Versão | Data e hora da extração, lidas do nome do arquivo de origem (`data_extracao` guarda a data); a Silver guarda a extração mais recente de cada chave |
 | Atualização | Só com extração mais nova **e** valor diferente, ou quando o mês de referência se encerra |
 | Tipos | `data` como `DATE`; `valor` como `DECIMAL(18,8)` (acumulações por multiplicação sem erro de ponto flutuante) |
 
@@ -226,6 +263,7 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | **Landing × Bronze** | Registros por arquivo na tabela = registros da API | Todos os arquivos da execução completos |
 | **Silver × Bronze** | Chaves da Bronze = fora do escopo + rejeitadas + Silver | 6.567 = 36 + 0 + 6.531 |
 | **Gold × Silver** | `assert_true` por índice: observações, meses, janelas de 12 meses e anos | 10 índices conferidos, todos fecham |
+| **Gold × painel.json** | Pontos exportados = meses da Gold + mês-base de cada série mensal; anos = anos completos da Gold; mesmos índices | O Job falha se o JSON não bater com a Gold |
 | **Idempotência** | MERGE por chave com condição de versão; só chaves novas ou alteradas entram no MERGE | 2º MERGE: **0 linhas** afetadas; Job com `extrair=nao`: 0 chaves novas ou alteradas |
 | **Erro nunca vira zero** | Resposta sem corpo ou vazia é falha, não "nenhum dado"; `404` só é aceito como "ainda sem dados" no ano corrente | Falhas reais param a extração com a lista das fatias afetadas |
 | **Números corretos** | Comparação com valores oficiais publicados | IGP-M 2020: 23,14%; IPCA 2021: 10,06%; IPCA 2020: 4,52%; IGP-M em 12 meses até mai/2021: 37,06% |
@@ -237,20 +275,24 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | Job `pipeline_reajuste` com as 5 tarefas concluídas (execução com `extrair=nao`) | [01_job_5_tarefas_verdes.jpg](docs/evidencias/01_job_5_tarefas_verdes.jpg) |
 | Silver: 2º MERGE com 0 linhas e `DESCRIBE HISTORY` | [02_silver_segundo_merge_0_linhas.jpg](docs/evidencias/02_silver_segundo_merge_0_linhas.jpg) |
 | Gold: conferência com a Silver e a resposta | [03_gold_conferencia_e_resposta.jpg](docs/evidencias/03_gold_conferencia_e_resposta.jpg) |
+| Calculadora no modo fórmula com pesos (exemplo ilustrativo) | [04_calculadora_formula.jpg](docs/evidencias/04_calculadora_formula.jpg) |
 
 ## Decisões e limitações conhecidas
 
 | Decisão | Motivo |
 | --- | --- |
 | Fatiamento por índice × ano no Banco Central | Séries diárias exigem datas e aceitam no máximo 10 anos por consulta; o mesmo padrão para as mensais mantém a landing uniforme |
-| Data de extração no nome do arquivo | Permite reprocessar o ano corrente todo dia sem recarregar arquivos antigos, e guarda o histórico das revisões |
+| Data e hora da extração no nome do arquivo | Permite reprocessar o ano corrente quantas vezes for preciso sem perder dados novos nem recarregar arquivos antigos, e guarda o histórico das revisões |
 | Datas de extração em UTC | O serverless roda em UTC; uma execução às 23h28 de Brasília grava extração do dia seguinte. A ordem das versões não muda |
 | Filtro de mudanças antes do MERGE | Sem ele, um MERGE sem alterações ainda reescrevia todos os arquivos da tabela |
 | `DECIMAL(18,8)` para valores | Acumulações por multiplicação sem erro de ponto flutuante; cobre as 7 casas do euro |
 | Ranking só com anos completos | A defasagem de publicação deixa o ano corrente com meses diferentes por índice |
 | SQL portável (sem `QUALIFY`) | O mesmo código roda no Databricks e no Spark aberto usado nos testes locais |
+| Calculadora estática lendo um JSON exportado | Sem servidor e sem custo; os dados mudam uma vez por mês, então um arquivo atualizado pelo Job basta |
+| Pesos da fórmula digitados pelo analista | Os pesos são definidos em cada edital; a página valida a soma e mostra o cálculo passo a passo para conferência |
+| Até 4 índices por comparação | Limite em que as cores do gráfico continuam distinguíveis, inclusive para daltônicos; a 3ª e a 4ª linhas também são tracejadas |
 
-**Fora da versão atual:** IST (Anatel, telecom), que não está em nenhuma das duas APIs; fórmulas paramétricas com IPA setorial da FGV, comuns em Óleo & Gás, cujos dados são pagos; INCC-M (a série existe no SGS, código 7456).
+**Fora da versão atual:** IST (Anatel, telecom), que não está em nenhuma das duas APIs; IPAs setoriais da FGV, comuns nas fórmulas paramétricas de Óleo & Gás, cujos dados são pagos (a calculadora já aceita fórmulas, mas só com os índices do catálogo); INCC-M (a série existe no SGS, código 7456).
 
 ## Onde travei
 
@@ -260,11 +302,12 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | `size(value)` falhou na Bronze do Ipeadata | Com `inferColumnTypes = false`, o campo `value` é gravado como texto JSON, não como array | `from_json` só na conferência e na Silver; a Bronze continua fiel |
 | Datas do ICTI aparentavam 110 meses faltando | Conversão conjunta de `dd/MM/aaaa` (BCB) e `aaaa-MM-dd` (Ipeadata) inverteu dia e mês, sem gerar erro | Cada fonte convertida com o seu formato explícito |
 | `\d` em expressão regular dentro de SQL | A barra é removida em textos SQL do Spark; a data de extração viria nula | `[0-9]` no lugar de `\d` |
+| Job falhou na conferência landing × Bronze (`dolar 2026`: API 235, Bronze 234) ao rodar duas vezes no mesmo dia | O nome do arquivo tinha só a data: a 2ª execução sobrescreveu o arquivo do dia com a cotação nova, e o Auto Loader não relê arquivo já processado. A conferência pegou a perda | Hora no nome do arquivo (`AAAA-MM-DD_HHMMSS`); a Silver ordena as versões por data e hora |
 | `databricks repos create` falhou no Git Bash | O Git Bash converte caminhos iniciados por `/` em caminhos do Windows | Comandos da CLI com `/Workspace/...` executados no PowerShell |
 
 ## Próximos passos
 
-- **Painel público** (GitHub Pages) a partir da Gold: uma calculadora de reajuste em que o analista escolhe índice, período e valor do contrato.
+- **Atualização automática da calculadora:** hoje a cópia do `painel.json` para o repositório é manual; uma GitHub Action agendada pode buscar o arquivo do volume e publicar.
 - **Ranking por uso:** quais índices os contratos públicos mais usam, e qual o mais comum por setor (TI, obras, serviços). A informação está nas cláusulas de reajuste dos contratos (PDFs do PNCP).
 - Mais índices: INCC-M, IST e índices setoriais.
 

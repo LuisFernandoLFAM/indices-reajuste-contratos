@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de reajuste de contratos</title>
+<meta name="description" content="Reajuste de contratos por IPCA, IGP-M, INCC, ICTI e outros índices, comparação entre até 4 índices e fórmula paramétrica com pesos. Dados do Banco Central e do Ipeadata.">
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f6f7f9;
+    --surface-1: #ffffff;
+    --border: #e2e5ea;
+    --text-primary: #191919;
+    --text-secondary: #5f6670;
+    --accent: #1b64be;
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --series-3: #00b894;
+    --series-4: #f2a600;
+    --grid: #eceef1;
+    --pos: 236, 70, 71;
+    --neg: 37, 125, 224;
+    --highlight: #eef5ff;
+    --bar: #8b939d;
+    --alerta: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-0: #121212;
+      --surface-1: #1c1c1c;
+      --border: #303236;
+      --text-primary: #efefef;
+      --text-secondary: #a3a7ad;
+      --accent: #6aabf1;
+      --series-1: #338ced;
+      --series-2: #e76624;
+      --series-3: #00a888;
+      --series-4: #d28e05;
+      --grid: #2a2c30;
+      --pos: 235, 98, 99;
+      --neg: 51, 140, 237;
+      --highlight: #1d2a3a;
+      --bar: #7a828c;
+      --alerta: #f2908a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--surface-0); color: var(--text-primary);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 48px; }
+  header h1 { font-size: 28px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--text-secondary); max-width: 780px; }
+  .meta { margin-top: 10px; font-size: 13px; color: var(--text-secondary); }
+  section.card {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+    padding: 22px; margin-top: 20px;
+  }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; }
+  .sub { margin: -8px 0 16px; color: var(--text-secondary); font-size: 14px; }
+
+  .tabs { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 16px; }
+  .tabs button {
+    font: inherit; font-size: 14px; border: 0; background: transparent; color: var(--text-secondary);
+    padding: 7px 14px; border-radius: 7px; cursor: pointer;
+  }
+  .tabs button[aria-selected="true"] { background: var(--highlight); color: var(--text-primary); font-weight: 600; }
+  .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  .grid { display: grid; gap: 12px; }
+  .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); }
+  .rot { display: flex; align-items: center; gap: 6px; }
+  select, input {
+    font: inherit; color: var(--text-primary); background: var(--surface-1);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-height: 40px; width: 100%;
+  }
+  select:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .painel { margin-top: 16px; }
+
+  .formula-linhas { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 8px 12px; align-items: end; max-width: 620px; }
+  .formula-linhas .cab { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); font-weight: 600; }
+  .formula-linhas .fixa { display: flex; align-items: center; min-height: 40px; padding: 0 10px; border: 1px dashed var(--border); border-radius: 8px; color: var(--text-secondary); }
+  .soma { margin-top: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .soma.erro { color: var(--alerta); font-weight: 600; }
+  .acoes { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .acoes button {
+    font: inherit; font-size: 13px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+    padding: 6px 12px; border-radius: 8px; cursor: pointer;
+  }
+  .acoes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .dica { font-size: 13px; color: var(--text-secondary); margin: 8px 0 0; max-width: 800px; }
+
+  .results { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 18px; }
+  .result { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .result .name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .big { font-size: 28px; font-weight: 650; letter-spacing: -0.01em; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .line { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; color: var(--text-secondary); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .line b { color: var(--text-primary); font-weight: 600; white-space: nowrap; }
+  .uso-card { font-size: 13px; color: var(--text-secondary); margin-top: 8px; }
+  .note { font-size: 13px; color: var(--text-secondary); margin-top: 12px; }
+  .compare { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--highlight); font-size: 14px; }
+  .fator { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
+  .results.unico { grid-template-columns: minmax(0, 380px); }
+  .chart-wrap { position: relative; height: 330px; margin-top: 18px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); font-weight: 600; }
+  td.num, th.num { text-align: right; }
+  tr.sel td { background: var(--highlight); }
+  tr.total td { font-weight: 650; border-top: 2px solid var(--border); }
+  .bar { height: 8px; border-radius: 4px; background: var(--bar); min-width: 2px; }
+  .bar.neg { background: rgba(var(--neg), 0.55); }
+  .bar-cell { width: 30%; }
+  .nowrap { white-space: nowrap; }
+  .scroll { overflow-x: auto; }
+  .heat th { text-transform: none; letter-spacing: 0; font-size: 13px; white-space: nowrap; }
+  .heat td.num { text-align: center; }
+  footer { margin-top: 28px; font-size: 13px; color: var(--text-secondary); }
+  footer a, .card a { color: var(--accent); }
+  [hidden] { display: none !important; }
+  @media (max-width: 860px) { .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 560px) {
+    .g3, .g4 { grid-template-columns: 1fr; }
+    .formula-linhas { grid-template-columns: minmax(0, 1fr) 96px; }
+    header h1 { font-size: 23px; } .uso { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Calculadora de reajuste de contratos</h1>
+    <p>Quanto um contrato teria sido reajustado por cada índice, em qualquer período. Compare até 4 índices lado a lado
+       ou monte a fórmula paramétrica do edital, com parcela fixa e o peso de cada índice.</p>
+    <div class="meta" id="meta">Carregando dados…</div>
+  </header>
+
+  <section class="card" aria-labelledby="t-calc">
+    <h2 id="t-calc">Calcular reajuste</h2>
+    <div class="tabs" role="tablist" aria-label="Modo de cálculo">
+      <button role="tab" id="aba-comparar" aria-controls="painel-comparar" aria-selected="true">Comparar índices</button>
+      <button role="tab" id="aba-formula" aria-controls="painel-formula" aria-selected="false">Fórmula com pesos</button>
+    </div>
+
+    <div class="grid g3">
+      <label>Mês-base (I₀) <select id="inicio"></select></label>
+      <label>Mês do reajuste (I₁) <select id="fim"></select></label>
+      <label>Valor do contrato (R$) <input id="valor" inputmode="decimal" value="100.000,00"></label>
+    </div>
+    <p class="dica">A variação acumulada considera os meses seguintes ao mês-base até o mês do reajuste, inclusive
+       (I₁ ÷ I₀ − 1). Use os meses que a cláusula de reajuste define, por exemplo I₀ no mês da proposta.</p>
+
+    <div class="painel" id="painel-comparar" role="tabpanel" aria-labelledby="aba-comparar">
+      <div class="grid g4" id="seletores"></div>
+    </div>
+
+    <div class="painel" id="painel-formula" role="tabpanel" aria-labelledby="aba-formula" hidden>
+      <p class="dica" style="margin:0 0 12px">Copie da cláusula de reajuste a parcela fixa (a parte do preço que não é reajustada) e o peso de
+         cada índice. A soma precisa dar 1. Pode digitar 0,45 ou 45%.</p>
+      <div class="formula-linhas" id="formula-linhas"></div>
+      <div class="soma" id="soma" role="status"></div>
+      <div class="acoes">
+        <button type="button" id="exemplo">Carregar exemplo</button>
+        <button type="button" id="limpar">Limpar fórmula</button>
+      </div>
+    </div>
+
+    <div class="results" id="resultados"></div>
+    <div class="compare" id="comparacao" hidden></div>
+    <div id="composicao"></div>
+    <div class="chart-wrap"><canvas id="grafico" role="img" aria-label="Evolução no período, com o mês-base igual a 100"></canvas></div>
+    <p class="note" id="nota-grafico"></p>
+  </section>
+
+  <section class="card" aria-labelledby="t-12m">
+    <h2 id="t-12m">Reajuste em 12 meses por índice de preço</h2>
+    <p class="sub" id="sub-12m"></p>
+    <div class="scroll"><table id="tabela-12m"></table></div>
+  </section>
+
+  <section class="card" aria-labelledby="t-anual">
+    <h2 id="t-anual">Variação anual dos índices de preço (%)</h2>
+    <p class="sub">Janeiro a dezembro de cada ano completo. Tons de vermelho: alta; tons de azul: queda (deflação). Em negrito: o índice que mais subiu no ano.</p>
+    <div class="scroll"><table class="heat" id="tabela-anual"></table></div>
+  </section>
+
+  <footer>
+    <p><b>Fontes:</b> Banco Central do Brasil (SGS) e Ipeadata (ICTI). Só meses já encerrados entram nos cálculos.
+       Séries mensais: número-índice 100 em dez/2015. Câmbio: média mensal das cotações de venda, base jan/2016 = 100
+       (contratos que usam a PTAX de um dia específico podem chegar a um resultado um pouco diferente).</p>
+    <p><b>Fórmula paramétrica:</b> R = V × [F + p₁ × (A₁/A₀) + p₂ × (B₁/B₀) + … − 1], em que F é a parcela fixa, p são os pesos
+       e F + p₁ + p₂ + … = 1. Os pesos vêm do edital ou do contrato; o exemplo da página é só ilustrativo.</p>
+    <p>Pipeline de dados (Databricks, arquitetura medalhão, Job em bundle) e metodologia:
+       <a href="https://github.com/LuisFernandoLFAM/indices-reajuste-contratos">github.com/LuisFernandoLFAM/indices-reajuste-contratos</a>.
+       Ferramenta de apoio à análise; não substitui a fórmula e as regras definidas em cada contrato.</p>
+    <p>Luis Fernando Araujo Martins</p>
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+(async function () {
+  const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const MAX = 4;                                       // séries por gráfico (limite da paleta validada)
+  const TRACOS = [[], [], [7, 4], [2, 3]];             // 3ª e 4ª linhas tracejadas: identidade além da cor
+  const fmtMes = m => { const [a, n] = m.split("-"); return `${MESES[+n - 1]}/${a}`; };
+  const num = (v, c = 2) => v.toLocaleString("pt-BR", { minimumFractionDigits: c, maximumFractionDigits: c });
+  const pct = (v, c = 2) => (v < 0 ? "−" : "") + num(Math.abs(v), c) + "%";
+  const pp = (v, c = 2) => (v > 0 ? "+" : v < 0 ? "−" : "") + num(Math.abs(v), c) + " p.p.";
+  const brl = v => (v <= -0.005 ? "−" : "") + Math.abs(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const cor = i => css(`--series-${i + 1}`);
+  const lerValor = t => { const v = parseFloat(String(t).replace(/[^\d,.-]/g, "").replace(/\./g, "").replace(",", ".")); return isFinite(v) ? v : 0; };
+  // peso: "0,45", "0.45", "45%" ou "45" viram 0,45
+  const lerPeso = t => {
+    const s = String(t).trim(); if (!s) return 0;
+    let v = parseFloat(s.replace("%", "").replace(",", "."));
+    if (!isFinite(v) || v < 0) return NaN;
+    if (s.includes("%") || v > 1) v = v / 100;
+    return v;
+  };
+  // amostra da linha (cor + traço) usada nos rótulos e cards; acompanha o modo claro/escuro pela variável CSS
+  const amostra = (i, w = 22) =>
+    `<svg width="${w}" height="10" aria-hidden="true" style="flex:none"><line x1="2" y1="5" x2="${w - 2}" y2="5" style="stroke:var(--series-${i + 1})" stroke-width="3" stroke-linecap="round" stroke-dasharray="${TRACOS[i].join(" ")}"/></svg>`;
+
+  let dados;
+  try {
+    dados = await (await fetch("data/painel.json", { cache: "no-store" })).json();
+  } catch (e) {
+    document.getElementById("meta").textContent = "Não foi possível carregar os dados (data/painel.json).";
+    return;
+  }
+
+  const porChave = Object.fromEntries(dados.indices.map(i => [i.indice, i]));
+  const serie = k => dados.mensal[k];
+  const pos = {}; for (const k in dados.mensal) pos[k] = Object.fromEntries(serie(k).meses.map((m, i) => [m, i]));
+  const ni = (k, m) => serie(k).numero_indice[pos[k][m]];
+  const razao = (k, a, b) => ni(k, b) / ni(k, a);
+  const preco = dados.indices.filter(i => i.categoria === "preco").map(i => i.indice);
+  const ultimoComum = preco.map(k => serie(k).meses.at(-1)).sort()[0];
+
+  document.getElementById("meta").textContent =
+    `Último mês publicado por todos os índices de preço: ${fmtMes(ultimoComum)} · Dados atualizados em ${new Date(dados.gerado_em).toLocaleDateString("pt-BR")}`;
+
+  // ---------- controles ----------
+  const grupos = [["preco", "Índices de preço"], ["juros", "Juros"], ["cambio", "Câmbio"]];
+  const opcoesIndices = (sel, vazio) => {
+    sel.innerHTML = vazio ? `<option value="">${vazio}</option>` : "";
+    for (const [cat, rotulo] of grupos) {
+      const og = document.createElement("optgroup"); og.label = rotulo;
+      dados.indices.filter(i => i.categoria === cat).forEach(i => og.append(new Option(i.nome, i.indice)));
+      sel.append(og);
+    }
+  };
+
+  const $ = id => document.getElementById(id);
+  const selInicio = $("inicio"), selFim = $("fim"), inValor = $("valor");
+  let modo = "comparar";
+
+  // Comparar: 4 seletores; a cor pertence à posição do seletor, não ao ranking
+  const selComp = [];
+  for (let i = 0; i < MAX; i++) {
+    const l = document.createElement("label");
+    l.innerHTML = `<span class="rot">${amostra(i)}Índice ${i + 1}${i ? " (opcional)" : ""}</span>`;
+    const s = document.createElement("select"); opcoesIndices(s, i ? "Nenhum" : null);
+    l.append(s); $("seletores").append(l); selComp.push(s);
+  }
+  ["ipca", "igpm", "", ""].forEach((v, i) => selComp[i].value = v);
+
+  // Fórmula: parcela fixa + 4 linhas índice/peso
+  const lin = $("formula-linhas");
+  lin.innerHTML = `<div class="cab">Parcela</div><div class="cab">Peso</div>
+    <div class="fixa">Parcela fixa (não reajusta)</div><input id="peso-fixa" inputmode="decimal" aria-label="Peso da parcela fixa">`;
+  const selForm = [], inPeso = [];
+  for (let i = 0; i < MAX; i++) {
+    const s = document.createElement("select"); opcoesIndices(s, "Nenhum"); s.setAttribute("aria-label", `Índice da parcela ${i + 1}`);
+    const p = document.createElement("input"); p.inputMode = "decimal"; p.setAttribute("aria-label", `Peso da parcela ${i + 1}`);
+    lin.append(s, p); selForm.push(s); inPeso.push(p);
+  }
+  const inFixa = $("peso-fixa");
+  // exemplo ilustrativo de serviço industrial: mão de obra (INPC), materiais (IGP-M) e itens importados (dólar)
+  const EXEMPLO = { fixa: "0,15", linhas: [["inpc", "0,45"], ["igpm", "0,25"], ["dolar", "0,15"], ["", ""]] };
+  const carregarExemplo = () => {
+    inFixa.value = EXEMPLO.fixa;
+    EXEMPLO.linhas.forEach(([k, p], i) => { selForm[i].value = k; inPeso[i].value = p; });
+  };
+  carregarExemplo();
+
+  const ativos = () => [...new Set((modo === "comparar" ? selComp : selForm).map(s => s.value).filter(Boolean))];
+
+  function mesesDisponiveis() {
+    const ks = ativos(); if (!ks.length) ks.push("ipca");
+    return serie(ks[0]).meses.filter(m => ks.every(k => m in pos[k]));
+  }
+
+  function preencherMeses() {
+    const meses = mesesDisponiveis(), antes = [selInicio.value, selFim.value];
+    selInicio.innerHTML = ""; selFim.innerHTML = "";
+    meses.forEach(m => { selInicio.append(new Option(fmtMes(m), m)); selFim.append(new Option(fmtMes(m), m)); });
+    const fim = meses.includes(antes[1]) ? antes[1] : meses.at(-1);
+    const ini = meses.includes(antes[0]) && antes[0] < fim ? antes[0] : meses[Math.max(0, meses.indexOf(fim) - 12)];
+    selInicio.value = ini; selFim.value = fim;
+  }
+
+  // ---------- gráfico ----------
+  let grafico;
+  const rotulosFinais = {
+    id: "rotulosFinais",
+    afterDatasetsDraw(chart) {
+      const ctx = chart.ctx; ctx.save(); ctx.font = "600 12px system-ui, sans-serif"; ctx.fillStyle = css("--text-primary"); ctx.textBaseline = "middle";
+      const r = chart.data.datasets.map((d, i) => { const p = chart.getDatasetMeta(i).data.at(-1); return { x: p.x, y: p.y, t: `${d.label} ${pct(d.data.at(-1) - 100)}` }; })
+        .sort((a, b) => a.y - b.y);
+      for (let i = 1; i < r.length; i++) if (r[i].y - r[i - 1].y < 15) r[i].y = r[i - 1].y + 15;   // evita rótulos sobrepostos
+      r.forEach(p => ctx.fillText(p.t, p.x + 8, p.y)); ctx.restore();
+    }
+  };
+  function desenharGrafico(meses, series, ini) {
+    const datasets = series.map(s => ({
+      label: s.nome, data: s.valores, borderColor: s.cor, backgroundColor: s.cor, borderDash: s.traco,
+      borderWidth: s.largura || 2, pointRadius: 0, pointHoverRadius: 5, tension: 0
+    }));
+    const maiorRotulo = Math.max(...series.map(s => s.nome.length));
+    if (grafico) grafico.destroy();
+    grafico = new Chart($("grafico"), {
+      type: "line", data: { labels: meses, datasets }, plugins: [rotulosFinais],
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: "index", intersect: false },
+        layout: { padding: { right: Math.min(170, 64 + maiorRotulo * 7) } },
+        plugins: {
+          legend: { display: series.length > 1, position: "top", align: "start",
+                    labels: { color: css("--text-primary"), boxWidth: 22, boxHeight: 3 } },
+          tooltip: { callbacks: {
+            title: it => fmtMes(meses[it[0].dataIndex]),
+            label: it => ` ${it.dataset.label}: ${num(it.parsed.y)} (${pct(it.parsed.y - 100)})`
+          } }
+        },
+        scales: {
+          x: { ticks: { color: css("--text-secondary"), maxRotation: 0, autoSkip: true, maxTicksLimit: 8, callback: (v, i) => fmtMes(meses[i]) },
+               grid: { display: false }, border: { color: css("--border") } },
+          y: { ticks: { color: css("--text-secondary"), callback: v => v.toLocaleString("pt-BR") }, grid: { color: css("--grid") }, border: { display: false },
+               title: { display: true, text: `Mês-base (${fmtMes(ini)}) = 100`, color: css("--text-secondary") } }
+        }
+      }
+    });
+  }
+  function limparSaida() {
+    $("resultados").innerHTML = ""; $("comparacao").hidden = true; $("composicao").innerHTML = "";
+    if (grafico) { grafico.destroy(); grafico = null; }
+    $("nota-grafico").textContent = "";
+  }
+
+  // ---------- modo comparar ----------
+  function calcularComparacao(ini, fim, valor) {
+    const itens = selComp.map((s, i) => ({ k: s.value, i })).filter(x => x.k)
+      .filter((x, j, arr) => arr.findIndex(y => y.k === x.k) === j)
+      .map(x => { const v = razao(x.k, ini, fim) - 1; return { ...x, v, novo: valor * (1 + v) }; });
+
+    $("resultados").classList.remove("unico");
+    $("resultados").innerHTML = itens.map(r => `
+      <div class="result">
+        <div class="name">${amostra(r.i)}${porChave[r.k].nome}</div>
+        <div class="big">${pct(r.v * 100)}</div>
+        <div class="line"><span>Valor reajustado</span><b>${brl(r.novo)}</b></div>
+        <div class="line"><span>Acréscimo</span><b>${brl(r.novo - valor)}</b></div>
+        <div class="uso-card">${porChave[r.k].uso_tipico}</div>
+      </div>`).join("");
+
+    const cmp = $("comparacao");
+    if (itens.length >= 2) {
+      const ord = [...itens].sort((a, b) => b.v - a.v), maior = ord[0], menor = ord.at(-1), dif = maior.novo - menor.novo;
+      cmp.hidden = false;
+      cmp.innerHTML = Math.abs(dif) < 0.005
+        ? `No período, os índices escolhidos reajustariam o contrato pelo mesmo valor.`
+        : `No período, o maior reajuste seria pelo <b>${porChave[maior.k].nome}</b> (${pct(maior.v * 100)}) e o menor pelo
+           <b>${porChave[menor.k].nome}</b> (${pct(menor.v * 100)}): diferença de <b>${brl(dif)}</b> no contrato
+           (${pp((maior.v - menor.v) * 100)}).` +
+          (itens.length > 2 ? ` Do maior para o menor: ${ord.map(r => porChave[r.k].nome).join(", ")}.` : "");
+    } else cmp.hidden = true;
+    $("composicao").innerHTML = "";
+
+    const meses = mesesDisponiveis().filter(m => m >= ini && m <= fim);
+    desenharGrafico(meses, itens.map(r => ({
+      nome: porChave[r.k].nome, cor: cor(r.i), traco: TRACOS[r.i],
+      valores: meses.map(m => +(100 * razao(r.k, ini, m)).toFixed(3))
+    })), ini);
+    $("nota-grafico").textContent = `Evolução de ${fmtMes(ini)} a ${fmtMes(fim)}, com o mês-base igual a 100.`;
+    desenharTabela12m(itens.map(r => r.k));
+  }
+
+  // ---------- modo fórmula ----------
+  function lerFormula() {
+    const fixa = lerPeso(inFixa.value);
+    const parcelas = selForm.map((s, i) => ({ k: s.value, p: lerPeso(inPeso[i].value), i })).filter(x => x.k || inPeso[x.i].value.trim());
+    const erros = [];
+    if (isNaN(fixa) || fixa > 1) erros.push("a parcela fixa precisa ficar entre 0 e 1");
+    parcelas.forEach(x => {
+      if (!x.k) erros.push(`a linha ${x.i + 1} tem peso, mas não tem índice`);
+      else if (isNaN(x.p)) erros.push(`o peso do ${porChave[x.k].nome} não é um número válido`);
+    });
+    const ks = parcelas.map(x => x.k).filter(Boolean);
+    if (new Set(ks).size < ks.length) erros.push("o mesmo índice aparece em mais de uma linha");
+    if (!ks.length) erros.push("escolha pelo menos um índice");
+    const soma = (isNaN(fixa) ? 0 : fixa) + parcelas.reduce((a, x) => a + (isNaN(x.p) ? 0 : x.p), 0);
+    if (!erros.length && Math.abs(soma - 1) > 0.0005) erros.push(`a soma dos pesos está em ${num(soma, 4)}; precisa ser 1`);
+    return { fixa, parcelas: parcelas.filter(x => x.k), soma, erros };
+  }
+
+  function calcularFormula(ini, fim, valor) {
+    const f = lerFormula(), elSoma = $("soma");
+    elSoma.className = "soma" + (f.erros.length ? " erro" : "");
+    elSoma.textContent = f.erros.length ? `Não dá para calcular: ${f.erros.join("; ")}.` : `Soma dos pesos: ${num(f.soma, 4)}. Fórmula válida.`;
+    if (f.erros.length) { limparSaida(); desenharTabela12m([]); return; }
+
+    const linhas = f.parcelas.map(x => { const r = razao(x.k, ini, fim); return { ...x, r, contrib: x.p * (r - 1) * 100 }; });
+    const fator = f.fixa + linhas.reduce((a, x) => a + x.p * x.r, 0);
+    const reaj = fator - 1, novo = valor * fator;
+
+    $("resultados").classList.add("unico");
+    $("resultados").innerHTML = `
+      <div class="result">
+        <div class="name">Reajuste pela fórmula</div>
+        <div class="big">${pct(reaj * 100)}</div>
+        <div class="line"><span>Valor reajustado</span><b>${brl(novo)}</b></div>
+        <div class="line"><span>Acréscimo</span><b>${brl(novo - valor)}</b></div>
+      </div>`;
+
+    const cmp = $("comparacao"); cmp.hidden = false;
+    cmp.innerHTML = `<div class="fator">Fator = ${num(f.fixa, 4)}${linhas.map(x => ` + ${num(x.p, 4)} × ${num(x.r, 6)} (${porChave[x.k].nome})`).join("")} = ${num(fator, 6)}</div>`;
+
+    const maxC = Math.max(...linhas.map(x => Math.abs(x.contrib)), 1e-9);
+    $("composicao").innerHTML = `<h3>Quanto cada parcela contribuiu</h3><div class="scroll"><table>
+      <thead><tr><th>Parcela</th><th class="num">Peso</th><th class="num nowrap">Variação no período</th><th class="num">Contribuição</th><th class="bar-cell"></th><th class="num">Em R$</th></tr></thead><tbody>
+      <tr><td>Parcela fixa</td><td class="num">${num(f.fixa, 4)}</td><td class="num" style="color:var(--text-secondary)">não reajusta</td><td class="num">${pp(0)}</td><td class="bar-cell"></td><td class="num">${brl(0)}</td></tr>
+      ${linhas.map(x => `<tr><td class="nowrap"><b>${porChave[x.k].nome}</b></td><td class="num">${num(x.p, 4)}</td><td class="num">${pct((x.r - 1) * 100)}</td>
+        <td class="num">${pp(x.contrib)}</td><td class="bar-cell"><div class="bar ${x.contrib < 0 ? "neg" : ""}" style="width:${(Math.abs(x.contrib) / maxC * 100).toFixed(1)}%"></div></td>
+        <td class="num">${brl(valor * x.contrib / 100)}</td></tr>`).join("")}
+      <tr class="total"><td>Total</td><td class="num">${num(f.soma, 4)}</td><td></td><td class="num">${pp(reaj * 100)}</td><td class="bar-cell"></td><td class="num">${brl(novo - valor)}</td></tr>
+      </tbody></table></div>
+      <p class="note">Contribuição = peso × variação do índice no período. A soma das contribuições é o reajuste do contrato.</p>`;
+
+    const meses = mesesDisponiveis().filter(m => m >= ini && m <= fim);
+    desenharGrafico(meses, [{
+      nome: "Fórmula", cor: cor(0), traco: [], largura: 2.5,
+      valores: meses.map(m => +(100 * (f.fixa + linhas.reduce((a, x) => a + x.p * razao(x.k, ini, m), 0))).toFixed(3))
+    }], ini);
+    $("nota-grafico").textContent = `Evolução do fator da fórmula de ${fmtMes(ini)} a ${fmtMes(fim)}, com o mês-base igual a 100.`;
+    desenharTabela12m(linhas.map(x => x.k));
+  }
+
+  function atualizar() {
+    let ini = selInicio.value, fim = selFim.value;
+    if (ini >= fim) { const ms = mesesDisponiveis(); ini = ms[Math.max(0, ms.indexOf(fim) - 1)]; selInicio.value = ini; }
+    const valor = lerValor(inValor.value);
+    modo === "comparar" ? calcularComparacao(ini, fim, valor) : calcularFormula(ini, fim, valor);
+  }
+
+  // ---------- tabela 12 meses ----------
+  function desenharTabela12m(selecionados) {
+    const m = ultimoComum, base = `${+m.slice(0, 4) - 1}-${m.slice(5, 7)}`;
+    const linhas = preco.map(k => ({ k, v: (razao(k, base, m) - 1) * 100 })).sort((a, b) => b.v - a.v);
+    const max = Math.max(...linhas.map(l => Math.abs(l.v)));
+    $("sub-12m").textContent =
+      `Variação acumulada nos 12 meses terminados em ${fmtMes(m)}, o último mês publicado por todos: o reajuste de um contrato com aniversário nesse mês.`;
+    $("tabela-12m").innerHTML =
+      `<thead><tr><th>Índice</th><th class="num nowrap">12 meses</th><th class="bar-cell"></th><th class="uso">Uso típico</th></tr></thead><tbody>` +
+      linhas.map(l => `<tr class="${selecionados.includes(l.k) ? "sel" : ""}">
+        <td class="nowrap"><b>${porChave[l.k].nome}</b> <span style="color:var(--text-secondary)">· ${porChave[l.k].instituto}</span></td>
+        <td class="num">${pct(l.v)}</td>
+        <td class="bar-cell"><div class="bar ${l.v < 0 ? "neg" : ""}" style="width:${(Math.abs(l.v) / max * 100).toFixed(1)}%"></div></td>
+        <td class="uso" style="color:var(--text-secondary)">${porChave[l.k].uso_tipico}</td></tr>`).join("") + "</tbody>";
+  }
+
+  // ---------- tabela anual (mapa de calor divergente) ----------
+  function tabelaAnual() {
+    const anos = [...new Set(dados.anual.map(a => a.ano))].sort();
+    const ordem = preco.slice().sort((a, b) => porChave[a].nome.localeCompare(porChave[b].nome, "pt-BR"));
+    const val = {}; dados.anual.forEach(a => { val[`${a.indice}|${a.ano}`] = a; });
+    const cp = css("--pos"), cn = css("--neg");
+    const fundo = v => v >= 0 ? `rgba(${cp}, ${(Math.min(v / 20, 1) * 0.5 + 0.04).toFixed(3)})` : `rgba(${cn}, ${(Math.min(-v / 5, 1) * 0.5 + 0.06).toFixed(3)})`;
+    $("tabela-anual").innerHTML =
+      `<thead><tr><th>Ano</th>${ordem.map(k => `<th class="num">${porChave[k].nome}</th>`).join("")}</tr></thead><tbody>` +
+      anos.map(ano => `<tr><td><b>${ano}</b></td>${ordem.map(k => {
+        const a = val[`${k}|${ano}`];
+        if (!a) return `<td class="num" style="color:var(--text-secondary)">·</td>`;
+        const titulo = `${porChave[k].nome} ${ano}: ${pct(a.variacao_ano_pct)} · ${a.posicao_no_ano}º entre os índices de preço · ${a.meses_negativos} mês(es) negativo(s)`;
+        return `<td class="num" title="${titulo}" style="background:${fundo(a.variacao_ano_pct)}${a.posicao_no_ano === 1 ? ";font-weight:700" : ""}">${num(a.variacao_ano_pct, 1)}</td>`;
+      }).join("")}</tr>`).join("") + "</tbody>";
+  }
+
+  // ---------- eventos ----------
+  function trocarModo(novo) {
+    modo = novo;
+    $("aba-comparar").setAttribute("aria-selected", novo === "comparar");
+    $("aba-formula").setAttribute("aria-selected", novo === "formula");
+    $("painel-comparar").hidden = novo !== "comparar";
+    $("painel-formula").hidden = novo !== "formula";
+    $("soma").textContent = "";
+    preencherMeses(); atualizar();
+  }
+  $("aba-comparar").addEventListener("click", () => trocarModo("comparar"));
+  $("aba-formula").addEventListener("click", () => trocarModo("formula"));
+  [...selComp, ...selForm].forEach(s => s.addEventListener("change", () => { preencherMeses(); atualizar(); }));
+  [inFixa, ...inPeso].forEach(p => p.addEventListener("input", atualizar));
+  $("exemplo").addEventListener("click", () => { carregarExemplo(); preencherMeses(); atualizar(); });
+  $("limpar").addEventListener("click", () => { inFixa.value = ""; inPeso.forEach(p => p.value = ""); selForm.forEach(s => s.value = ""); preencherMeses(); atualizar(); });
+  selInicio.addEventListener("change", atualizar);
+  selFim.addEventListener("change", atualizar);
+  inValor.addEventListener("change", () => { inValor.value = num(lerValor(inValor.value)); atualizar(); });
+  inValor.addEventListener("input", atualizar);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { tabelaAnual(); atualizar(); });
+
+  tabelaAnual();
+  preencherMeses();
+  atualizar();
+})();
+</script>
+</body>
+</html>
