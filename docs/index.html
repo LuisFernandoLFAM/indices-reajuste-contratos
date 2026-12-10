@@ -196,7 +196,8 @@
        Séries mensais: número-índice 100 em dez/2015. Câmbio: média mensal das cotações de venda, base jan/2016 = 100
        (contratos que usam a PTAX de um dia específico podem chegar a um resultado um pouco diferente).</p>
     <p><b>Fórmula paramétrica:</b> R = V × [F + p₁ × (A₁/A₀) + p₂ × (B₁/B₀) + … − 1], em que F é a parcela fixa, p são os pesos
-       e F + p₁ + p₂ + … = 1. Os pesos vêm do edital ou do contrato; o exemplo da página é só ilustrativo.</p>
+       e F + p₁ + p₂ + … = 1. Aparece em contratos de órgãos públicos, empresas estatais e de economia mista, concessões e empresas privadas,
+       quando o preço reúne custos diferentes (mão de obra, materiais, equipamentos). Os pesos vêm do edital ou do contrato; o exemplo da página é só ilustrativo.</p>
     <p>Pipeline de dados (Databricks, arquitetura medalhão, Job em bundle) e metodologia:
        <a href="https://github.com/LuisFernandoLFAM/indices-reajuste-contratos">github.com/LuisFernandoLFAM/indices-reajuste-contratos</a>.
        Ferramenta de apoio à análise; não substitui a fórmula e as regras definidas em cada contrato.</p>
@@ -285,7 +286,7 @@
     lin.append(s, p); selForm.push(s); inPeso.push(p);
   }
   const inFixa = $("peso-fixa");
-  // exemplo ilustrativo de serviço industrial: mão de obra (INPC), materiais (IGP-M) e itens importados (dólar)
+  // exemplo ilustrativo: contrato com mão de obra (INPC), materiais (IGP-M) e itens importados (dólar)
   const EXEMPLO = { fixa: "0,15", linhas: [["inpc", "0,45"], ["igpm", "0,25"], ["dolar", "0,15"], ["", ""]] };
   const carregarExemplo = () => {
     inFixa.value = EXEMPLO.fixa;

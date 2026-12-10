@@ -1,6 +1,6 @@
 # indices-reajuste-contratos
 
-Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e outros) no Databricks Free Edition. O pipeline busca as séries nas APIs do **Banco Central (SGS)** e do **Ipeadata**, organiza tudo em camadas (landing, Bronze, Silver e Gold) e entrega tabelas prontas para o analista de Compras e Contratos responder: **qual índice encarece mais um contrato, em qualquer período que ele escolher?**
+Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e outros) no Databricks Free Edition. O pipeline busca as séries nas APIs do **Banco Central (SGS)** e do **Ipeadata**, organiza tudo em camadas (landing, Bronze, Silver e Gold) e entrega tabelas prontas para quem prepara licitações, elabora propostas ou gere contratos responder: **qual índice encarece mais um contrato, em qualquer período?** Serve aos dois lados do contrato: quem contrata (órgãos públicos, empresas estatais e de economia mista, empresas privadas) e quem fornece.
 
 > **Contexto:** desafio técnico de Engenharia de Dados (nível Pleno) da EmpregaDados.
 
@@ -33,7 +33,7 @@ Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e ou
 
 ## A pergunta e a resposta
 
-Todo contrato de serviço contínuo tem uma cláusula de reajuste que aponta um índice. Na preparação de uma licitação ou na gestão de um contrato, o analista precisa saber:
+Contratos de serviços, obras e fornecimentos com mais de um ano de duração costumam ter uma cláusula de reajuste que aponta um índice, ou uma combinação de índices. Na preparação de uma licitação, na elaboração de uma proposta ou na gestão de um contrato, o analista precisa saber:
 
 1. **Quanto cada índice teria reajustado um contrato** no mês de aniversário?
 2. **Quais índices mais encareceram** os contratos em cada ano, e quais oscilam mais?
@@ -65,7 +65,16 @@ Página estática publicada no GitHub Pages: [luisfernandolfam.github.io/indices
 | **Comparar índices** | Até 4 índices, mês-base (I₀), mês do reajuste (I₁) e valor do contrato | Reajuste acumulado, valor reajustado e acréscimo de cada índice; maior e menor reajuste e a diferença em R$ |
 | **Fórmula com pesos** | Parcela fixa e peso de cada índice (até 4), copiados da cláusula de reajuste do edital | Reajuste combinado, o fator calculado passo a passo e a contribuição de cada parcela em p.p. e em R$ |
 
-A fórmula paramétrica é a usada em contratos com mais de um índice, comuns em serviços industriais e Óleo & Gás: cada índice reajusta uma parte do preço e a parcela fixa não é reajustada.
+A fórmula paramétrica é usada quando o preço do contrato reúne custos que variam de jeitos diferentes (mão de obra, materiais, equipamentos, itens importados): cada índice reajusta a sua parte do preço, e a parcela fixa não é reajustada. Ela aparece em contratos de vários tipos de contratante:
+
+| Contratante | Base legal ou regulatória |
+| --- | --- |
+| Órgãos da administração direta, autarquias e fundações | Lei 14.133/2021, que admite índices específicos ou setoriais no reajuste |
+| Empresas públicas e sociedades de economia mista | Lei 13.303/2016 e o regulamento de licitações e contratos de cada empresa |
+| Concessões de serviços públicos (saneamento, energia) | Contrato de concessão e regras da agência reguladora |
+| Empresas privadas | Contrato entre as partes |
+
+É comum em obras e serviços de engenharia, manutenção, operação de instalações e fornecimento de equipamentos.
 
 ```text
 R = V × [F + p₁ × (A₁/A₀) + p₂ × (B₁/B₀) + … − 1]        com F + p₁ + p₂ + … = 1
@@ -103,7 +112,7 @@ A lista de índices vive em [`config/indices.json`](config/indices.json), versio
 | IPC-Fipe | Fipe | Preço | BCB 193 | Mensal | Contratos regionais (município de São Paulo) |
 | ICTI | Ipea | Preço | Ipeadata DIMAC12_ICTI2 | Mensal | Contratos de tecnologia da informação |
 | Selic acumulada no mês | BCB | Juros | BCB 4390 | Mensal | Custo do dinheiro; atualização de valores |
-| Dólar (venda) | BCB | Câmbio | BCB 1 | Diária | Compras importadas (ex.: peças aeronáuticas) |
+| Dólar (venda) | BCB | Câmbio | BCB 1 | Diária | Equipamentos, peças e insumos importados |
 | Euro (venda) | BCB | Câmbio | BCB 21619 | Diária | Importação da Europa |
 
 ## Arquitetura
@@ -297,7 +306,7 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | Pesos da fórmula digitados pelo analista | Os pesos são definidos em cada edital; a página valida a soma e mostra o cálculo passo a passo para conferência |
 | Até 4 índices por comparação | Limite em que as cores do gráfico continuam distinguíveis, inclusive para daltônicos; a 3ª e a 4ª linhas também são tracejadas |
 
-**Fora da versão atual:** IST (Anatel, telecom), que não está em nenhuma das duas APIs; IPAs setoriais da FGV, comuns nas fórmulas paramétricas de Óleo & Gás, cujos dados são pagos (a calculadora já aceita fórmulas, mas só com os índices do catálogo); INCC-M (a série existe no SGS, código 7456).
+**Fora da versão atual:** IST (Anatel, telecom), que não está em nenhuma das duas APIs; índices setoriais da FGV (como os IPAs por segmento), frequentes em fórmulas paramétricas, cujos dados são pagos (a calculadora já aceita fórmulas, mas só com os índices do catálogo); INCC-M (a série existe no SGS, código 7456).
 
 ## Onde travei
 

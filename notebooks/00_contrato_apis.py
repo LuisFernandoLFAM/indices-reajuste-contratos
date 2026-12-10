@@ -53,7 +53,7 @@ INDICES = {
     "incc":     {"fonte": "bcb",  "codigo": "192",           "nome": "INCC-DI",                 "instituto": "FGV",  "periodicidade": "mensal", "unidade": "% a.m.", "uso_tipico": "Obras e construção civil"},
     "ipcfipe":  {"fonte": "bcb",  "codigo": "193",           "nome": "IPC-Fipe",                "instituto": "Fipe", "periodicidade": "mensal", "unidade": "% a.m.", "uso_tipico": "Contratos regionais (município de São Paulo)"},
     "selic":    {"fonte": "bcb",  "codigo": "4390",          "nome": "Selic acumulada no mês",  "instituto": "BCB",  "periodicidade": "mensal", "unidade": "% a.m.", "uso_tipico": "Custo do dinheiro; atualização de valores"},
-    "dolar":    {"fonte": "bcb",  "codigo": "1",             "nome": "Dólar (venda)",           "instituto": "BCB",  "periodicidade": "diaria", "unidade": "R$/US$", "uso_tipico": "Compras importadas (ex.: peças aeronáuticas)"},
+    "dolar":    {"fonte": "bcb",  "codigo": "1",             "nome": "Dólar (venda)",           "instituto": "BCB",  "periodicidade": "diaria", "unidade": "R$/US$", "uso_tipico": "Equipamentos, peças e insumos importados"},
     "euro":     {"fonte": "bcb",  "codigo": "21619",         "nome": "Euro (venda)",            "instituto": "BCB",  "periodicidade": "diaria", "unidade": "R$/EUR", "uso_tipico": "Importação da Europa"},
     "icti":     {"fonte": "ipea", "codigo": "DIMAC12_ICTI2", "nome": "ICTI",                    "instituto": "Ipea", "periodicidade": "mensal", "unidade": "% a.m.", "uso_tipico": "Contratos de tecnologia da informação (Portaria SGD nº 6.432/2018)"},
 }

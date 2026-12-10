@@ -6,7 +6,7 @@
   {"chave": "incc", "fonte": "bcb", "codigo": "192", "nome": "INCC-DI", "instituto": "FGV", "categoria": "preco", "periodicidade": "mensal", "unidade": "% a.m.", "uso_tipico": "Obras e construção civil"},
   {"chave": "ipcfipe", "fonte": "bcb", "codigo": "193", "nome": "IPC-Fipe", "instituto": "Fipe", "categoria": "preco", "periodicidade": "mensal", "unidade": "% a.m.", "uso_tipico": "Contratos regionais (município de São Paulo)"},
   {"chave": "selic", "fonte": "bcb", "codigo": "4390", "nome": "Selic acumulada no mês", "instituto": "BCB", "categoria": "juros", "periodicidade": "mensal", "unidade": "% a.m.", "uso_tipico": "Custo do dinheiro; atualização de valores"},
-  {"chave": "dolar", "fonte": "bcb", "codigo": "1", "nome": "Dólar (venda)", "instituto": "BCB", "categoria": "cambio", "periodicidade": "diaria", "unidade": "R$/US$", "uso_tipico": "Compras importadas (ex.: peças aeronáuticas)"},
+  {"chave": "dolar", "fonte": "bcb", "codigo": "1", "nome": "Dólar (venda)", "instituto": "BCB", "categoria": "cambio", "periodicidade": "diaria", "unidade": "R$/US$", "uso_tipico": "Equipamentos, peças e insumos importados"},
   {"chave": "euro", "fonte": "bcb", "codigo": "21619", "nome": "Euro (venda)", "instituto": "BCB", "categoria": "cambio", "periodicidade": "diaria", "unidade": "R$/EUR", "uso_tipico": "Importação da Europa"},
   {"chave": "icti", "fonte": "ipea", "codigo": "DIMAC12_ICTI2", "nome": "ICTI", "instituto": "Ipea", "categoria": "preco", "periodicidade": "mensal", "unidade": "% a.m.", "uso_tipico": "Contratos de tecnologia da informação (Portaria SGD nº 6.432/2018)"}
 ]
