@@ -15,6 +15,7 @@
 # MAGIC | Schema | `reajuste.gold` | Tabelas prontas para análise e para o painel |
 # MAGIC | Volume | `reajuste.bronze.landing` | Arquivos JSON exatamente como chegaram das APIs |
 # MAGIC | Volume | `reajuste.bronze.checkpoints` | Estado do Auto Loader (quais arquivos já foram lidos) |
+# MAGIC | Volume | `reajuste.gold.exportacoes` | Recorte da Gold em JSON para a calculadora pública |
 # MAGIC
 # MAGIC ### Parâmetro
 # MAGIC
@@ -56,42 +57,48 @@ display(spark.sql(f"SHOW SCHEMAS IN {CATALOGO}"))
 # MAGIC %md
 # MAGIC ## 2 · Volumes
 # MAGIC
-# MAGIC Os dois volumes ficam no schema `bronze`, porque guardam a entrada do pipeline e o estado da leitura dessa entrada.
+# MAGIC | Volume | Para que serve |
+# MAGIC | --- | --- |
+# MAGIC | `bronze.landing` | Entrada do pipeline: as respostas das APIs, byte a byte |
+# MAGIC | `bronze.checkpoints` | Estado do Auto Loader (quais arquivos já foram lidos) |
+# MAGIC | `gold.exportacoes` | Saída para fora do Databricks: o recorte da Gold em JSON que alimenta a calculadora pública |
 # MAGIC
-# MAGIC **Organização prevista da landing** (detalhada no notebook da Bronze):
+# MAGIC **Organização da landing** (detalhada no notebook da Bronze):
 # MAGIC
 # MAGIC ```
 # MAGIC /Volumes/reajuste/bronze/landing/
-# MAGIC     bcb/<indice>/ano=<ano>.json        (uma consulta por índice e por ano)
-# MAGIC     ipea/<indice>/...json              (a série completa a cada extração)
+# MAGIC     bcb/<indice>/ano=<ano>/extracao=<AAAA-MM-DD>.json
+# MAGIC     ipea/<indice>/extracao=<AAAA-MM-DD>.json
 # MAGIC ```
 
 # COMMAND ----------
 
 VOLUMES = {
-    "landing":     "Arquivos JSON exatamente como chegaram das APIs, organizados por fonte, índice e ano.",
-    "checkpoints": "Estado do Auto Loader: um checkpoint por tabela da Bronze.",
+    ("bronze", "landing"):     "Arquivos JSON exatamente como chegaram das APIs, organizados por fonte, índice e ano.",
+    ("bronze", "checkpoints"): "Estado do Auto Loader: um checkpoint por tabela da Bronze.",
+    ("gold",   "exportacoes"): "Recorte da Gold em JSON para uso fora do Databricks (calculadora de reajuste).",
 }
 
-for volume, comentario in VOLUMES.items():
-    spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOGO}.bronze.{volume} COMMENT '{comentario}'")
+for (schema, volume), comentario in VOLUMES.items():
+    spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOGO}.{schema}.{volume} COMMENT '{comentario}'")
 
-display(spark.sql(f"SHOW VOLUMES IN {CATALOGO}.bronze"))
+display(spark.sql(f"SHOW VOLUMES IN {CATALOGO}.bronze").union(spark.sql(f"SHOW VOLUMES IN {CATALOGO}.gold")))
 
 # COMMAND ----------
 
 # MAGIC %md
 # MAGIC ## 3 · Conferência
 # MAGIC
-# MAGIC Confirma que os 3 schemas e os 2 volumes existem. Se faltar algum, a célula falha com a lista do que falta.
+# MAGIC Confirma que os 3 schemas e os 3 volumes existem. Se faltar algum, a célula falha com a lista do que falta.
 
 # COMMAND ----------
 
 schemas_ok = {r[0] for r in spark.sql(f"SHOW SCHEMAS IN {CATALOGO}").collect()}             # coluna databaseName
-volumes_ok = {r[-1] for r in spark.sql(f"SHOW VOLUMES IN {CATALOGO}.bronze").collect()}      # coluna volume_name
+volumes_ok = {(schema, r[-1]) for schema in ("bronze", "gold")                                # coluna volume_name
+              for r in spark.sql(f"SHOW VOLUMES IN {CATALOGO}.{schema}").collect()}
 
 faltando = [f"schema {s}" for s in SCHEMAS if s not in schemas_ok] + \
-           [f"volume {v}" for v in VOLUMES if v not in volumes_ok]
+           [f"volume {s}.{v}" for (s, v) in VOLUMES if (s, v) not in volumes_ok]
 
 assert not faltando, f"Estrutura incompleta: {faltando}"
-print(f"Estrutura completa em {CATALOGO}: schemas {sorted(SCHEMAS)} e volumes {sorted(VOLUMES)}.")
+print(f"Estrutura completa em {CATALOGO}: schemas {sorted(SCHEMAS)} e volumes {sorted(f'{s}.{v}' for s, v in VOLUMES)}.")
