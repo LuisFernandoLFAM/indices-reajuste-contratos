@@ -6,7 +6,7 @@ Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e ou
 
 **Calculadora de reajuste:** [luisfernandolfam.github.io/indices-reajuste-contratos](https://luisfernandolfam.github.io/indices-reajuste-contratos/). Compare até 4 índices em qualquer período ou monte a fórmula paramétrica do edital (parcela fixa e peso de cada índice), com os dados da Gold.
 
-![Calculadora no modo fórmula com pesos](docs/evidencias/04_calculadora_formula.jpg)
+![Calculadora comparando IPCA, IGP-M, INCC-DI e ICTI em 12 meses](docs/evidencias/05_calculadora_comparar_4_indices.jpg)
 
 ---
 
@@ -272,10 +272,15 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 
 | Evidência | Arquivo |
 | --- | --- |
-| Job `pipeline_reajuste` com as 5 tarefas concluídas (execução com `extrair=nao`) | [01_job_5_tarefas_verdes.jpg](docs/evidencias/01_job_5_tarefas_verdes.jpg) |
-| Silver: 2º MERGE com 0 linhas e `DESCRIBE HISTORY` | [02_silver_segundo_merge_0_linhas.jpg](docs/evidencias/02_silver_segundo_merge_0_linhas.jpg) |
+| Job `pipeline_reajuste` com as 6 tarefas concluídas (segunda execução no mesmo dia, depois da correção do nome dos arquivos) | [01_job_6_tarefas_verdes.jpg](docs/evidencias/01_job_6_tarefas_verdes.jpg) |
+| Grafo do Job: `setup`, Bronze em paralelo, Silver, Gold e exportação | [09_job_grafo.jpg](docs/evidencias/09_job_grafo.jpg) |
+| Silver: balanço com a Bronze, 2º MERGE com 0 linhas e `DESCRIBE HISTORY` | [02_silver_segundo_merge_0_linhas.jpg](docs/evidencias/02_silver_segundo_merge_0_linhas.jpg) |
 | Gold: conferência com a Silver e a resposta | [03_gold_conferencia_e_resposta.jpg](docs/evidencias/03_gold_conferencia_e_resposta.jpg) |
-| Calculadora no modo fórmula com pesos (exemplo ilustrativo) | [04_calculadora_formula.jpg](docs/evidencias/04_calculadora_formula.jpg) |
+| Calculadora: fórmula paramétrica com parcela fixa (exemplo ilustrativo) | [04_calculadora_formula.jpg](docs/evidencias/04_calculadora_formula.jpg) |
+| Calculadora: comparação de 4 índices | [05_calculadora_comparar_4_indices.jpg](docs/evidencias/05_calculadora_comparar_4_indices.jpg) |
+| Calculadora: ranking de 12 meses e variação anual | [06_calculadora_ranking_e_mapa_anual.jpg](docs/evidencias/06_calculadora_ranking_e_mapa_anual.jpg) |
+| Calculadora no modo escuro | [07_calculadora_modo_escuro.jpg](docs/evidencias/07_calculadora_modo_escuro.jpg) |
+| Calculadora no celular | [08_calculadora_celular.jpg](docs/evidencias/08_calculadora_celular.jpg) |
 
 ## Decisões e limitações conhecidas
 

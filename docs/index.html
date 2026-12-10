@@ -389,7 +389,7 @@
     const meses = mesesDisponiveis().filter(m => m >= ini && m <= fim);
     desenharGrafico(meses, itens.map(r => ({
       nome: porChave[r.k].nome, cor: cor(r.i), traco: TRACOS[r.i],
-      valores: meses.map(m => +(100 * razao(r.k, ini, m)).toFixed(3))
+      valores: meses.map(m => 100 * razao(r.k, ini, m))
     })), ini);
     $("nota-grafico").textContent = `Evolução de ${fmtMes(ini)} a ${fmtMes(fim)}, com o mês-base igual a 100.`;
     desenharTabela12m(itens.map(r => r.k));
@@ -449,7 +449,7 @@
     const meses = mesesDisponiveis().filter(m => m >= ini && m <= fim);
     desenharGrafico(meses, [{
       nome: "Fórmula", cor: cor(0), traco: [], largura: 2.5,
-      valores: meses.map(m => +(100 * (f.fixa + linhas.reduce((a, x) => a + x.p * razao(x.k, ini, m), 0))).toFixed(3))
+      valores: meses.map(m => 100 * (f.fixa + linhas.reduce((a, x) => a + x.p * razao(x.k, ini, m), 0)))
     }], ini);
     $("nota-grafico").textContent = `Evolução do fator da fórmula de ${fmtMes(ini)} a ${fmtMes(fim)}, com o mês-base igual a 100.`;
     desenharTabela12m(linhas.map(x => x.k));
