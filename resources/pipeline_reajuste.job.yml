@@ -1,0 +1,66 @@
+resources:
+  jobs:
+    pipeline_reajuste:
+      name: pipeline_reajuste
+      description: >-
+        Índices de reajuste de contratos: extrai as séries do Banco Central (SGS) e do Ipeadata,
+        carrega na Bronze, consolida na Silver (MERGE idempotente e regras de qualidade) e recria a Gold.
+
+      max_concurrent_runs: 1
+
+      # Execução diária. No target dev (mode: development), o agendamento fica pausado automaticamente.
+      schedule:
+        quartz_cron_expression: "0 0 9 * * ?"
+        timezone_id: America/Sao_Paulo
+
+      # Parâmetros do Job: valem para todas as tarefas (cada notebook lê os que tiver como widget).
+      parameters:
+        - name: catalogo
+          default: reajuste
+        - name: anos
+          default: recentes
+        - name: extrair
+          default: sim
+
+      tasks:
+        - task_key: setup
+          notebook_task:
+            notebook_path: ../notebooks/01_setup.py
+
+        # As duas fontes rodam em paralelo: mesmo notebook, parâmetro de tarefa "fonte" diferente.
+        - task_key: bronze_bcb
+          depends_on:
+            - task_key: setup
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          notebook_task:
+            notebook_path: ../notebooks/02_bronze.py
+            base_parameters:
+              fonte: bcb
+              indice: todos
+
+        - task_key: bronze_ipea
+          depends_on:
+            - task_key: setup
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          notebook_task:
+            notebook_path: ../notebooks/02_bronze.py
+            base_parameters:
+              fonte: ipea
+              indice: todos
+
+        - task_key: silver
+          depends_on:
+            - task_key: bronze_bcb
+            - task_key: bronze_ipea
+          notebook_task:
+            notebook_path: ../notebooks/03_silver.py
+            base_parameters:
+              prova_idempotencia: sim
+
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          notebook_task:
+            notebook_path: ../notebooks/04_gold.py

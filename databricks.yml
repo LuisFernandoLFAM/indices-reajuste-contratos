@@ -1,0 +1,18 @@
+# Databricks Asset Bundle do pipeline de índices de reajuste.
+# O endereço do workspace não fica neste arquivo: ele vem do perfil da CLI (ex.: -p lakehouse).
+
+bundle:
+  name: indices-reajuste-contratos
+
+include:
+  - resources/*.yml
+
+sync:
+  exclude:
+    - "docs/**"
+    - "README.md"
+
+targets:
+  dev:
+    mode: development
+    default: true
