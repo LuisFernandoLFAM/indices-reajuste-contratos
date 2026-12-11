@@ -23,9 +23,10 @@ Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e ou
 - [Parâmetros](#parâmetros)
 - [Camadas](#camadas)
 - [Como o pipeline garante o que promete](#como-o-pipeline-garante-o-que-promete)
+- [Custos que vão além do dinheiro](#custos-que-vão-além-do-dinheiro)
 - [Evidências](#evidências)
 - [Decisões e limitações conhecidas](#decisões-e-limitações-conhecidas)
-- [Onde travei](#onde-travei)
+- [Principais desafios e aprendizados](#principais-desafios-e-aprendizados)
 - [Próximos passos](#próximos-passos)
 - [Veja também](#veja-também)
 
@@ -232,18 +233,18 @@ Auto Loader com `trigger(availableNow=True)`, uma tabela e um checkpoint por fon
 
 | Contagem | Linhas |
 | --- | --- |
-| Chaves distintas na Bronze | 6.567 |
+| Chaves distintas na Bronze | 6.570 |
 | Fora do escopo (ICTI de 2013 a 2015) | 36 |
 | Retiradas pela regra R2 | 0 |
-| Na Silver | **6.531** |
+| Na Silver | **6.534** |
 
 ### Qualidade
 
 As regras partiram do comportamento real das APIs, medido na sondagem. O resultado de cada execução fica em `silver.qualidade_execucoes`.
 
-| Regra | Evidência que motivou | Tratamento | Violações (09/12) |
+| Regra | Evidência que motivou | Tratamento | Violações (10/12) |
 | --- | --- | --- | --- |
-| **R1** · mês ainda não encerrado | A Selic do mês corrente chega parcial (0,31% em 08/12, 0,36% em 09/12) | **Marca** (`mes_fechado = false`); fica fora da Gold | 14 linhas |
+| **R1** · mês ainda não encerrado | A Selic do mês corrente chega parcial (0,31% em 08/12, 0,36% em 09/12) | **Marca** (`mes_fechado = false`); fica fora da Gold | 17 linhas |
 | **R2** · valor que não converte para número | O Banco Central envia o valor como texto | **Retira** da Silver, para `silver.indices_rejeitados` com o motivo | 0 |
 | **R3** · mês faltando em série mensal | Um mês ausente quebraria o número-índice sem erro aparente | **Falha o Job** antes de gravar | 0 |
 
@@ -270,12 +271,46 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | --- | --- | --- |
 | **Landing × API** | Cada arquivo é relido do volume e a contagem comparada com a resposta da API | 100 arquivos conferidos na carga inicial |
 | **Landing × Bronze** | Registros por arquivo na tabela = registros da API | Todos os arquivos da execução completos |
-| **Silver × Bronze** | Chaves da Bronze = fora do escopo + rejeitadas + Silver | 6.567 = 36 + 0 + 6.531 |
+| **Silver × Bronze** | Chaves da Bronze = fora do escopo + rejeitadas + Silver | 6.570 = 36 + 0 + 6.534 |
 | **Gold × Silver** | `assert_true` por índice: observações, meses, janelas de 12 meses e anos | 10 índices conferidos, todos fecham |
 | **Gold × painel.json** | Pontos exportados = meses da Gold + mês-base de cada série mensal; anos = anos completos da Gold; mesmos índices | O Job falha se o JSON não bater com a Gold |
 | **Idempotência** | MERGE por chave com condição de versão; só chaves novas ou alteradas entram no MERGE | 2º MERGE: **0 linhas** afetadas; Job com `extrair=nao`: 0 chaves novas ou alteradas |
 | **Erro nunca vira zero** | Resposta sem corpo ou vazia é falha, não "nenhum dado"; `404` só é aceito como "ainda sem dados" no ano corrente | Falhas reais param a extração com a lista das fatias afetadas |
 | **Números corretos** | Comparação com valores oficiais publicados | IGP-M 2020: 23,14%; IPCA 2021: 10,06%; IPCA 2020: 4,52%; IGP-M em 12 meses até mai/2021: 37,06% |
+
+## Custos que vão além do dinheiro
+
+O Free Edition não cobra em dinheiro, mas todo processamento consome a cota diária de computação. Em uma conta de nuvem, esse mesmo consumo vira fatura. E, em contratos, um dado errado custa mais caro do que qualquer processamento. O pipeline trata dos dois custos.
+
+### Custo computacional
+
+| Decisão | O que evita | Medido no projeto |
+| --- | --- | --- |
+| Filtro de mudanças antes do MERGE | Reescrever a tabela inteira quando nada mudou | No teste local, um MERGE sem mudanças copiava as 6.531 linhas da Silver; com o filtro, copia 0 (`numTargetRowsCopied` no `DESCRIBE HISTORY`) |
+| MERGE só com chaves novas ou alteradas | Regravar o histórico a cada execução | Execução de 10/12/2026 com 2 chaves novas: 1 arquivo de 2,8 KB escrito na Silver |
+| Janela `recentes` | Baixar 10 anos de histórico todo dia | A extração diária busca só o ano corrente (e o anterior em janeiro e fevereiro) |
+| Auto Loader com checkpoint | Reler arquivos já carregados | Cada arquivo da landing é lido uma única vez |
+| `extrair=nao` | Chamar as APIs só para reprocessar | Silver e Gold refeitas com o que já está na landing |
+| Serverless, sem cluster declarado | Máquina ligada e parada | Consome só durante a execução; o Job completo leva cerca de 3 minutos |
+| Uma execução por vez e agendamento pausado em desenvolvimento | Execuções simultâneas ou esquecidas consumindo a cota | `max_concurrent_runs: 1` no Job |
+| Número-índice na Gold | Guardar todas as combinações de período | Qualquer período sai de uma divisão entre dois números-índice |
+
+Tempo por tarefa na execução de 10/12/2026: `setup` 27 s, `bronze_bcb` 43 s, `bronze_ipea` 43 s (em paralelo), `silver` 53 s, `gold` 55 s e `exportar_painel` 8 s. Total: 3 min 9 s.
+
+### Custo do dado errado
+
+Em contrato, o índice vira dinheiro. Num contrato de R$ 1 milhão, cada 0,1 ponto percentual de erro no reajuste vale R$ 1.000, e o erro se repete em todos os reajustes seguintes, porque o valor reajustado passa a ser a nova base. Por isso o pipeline prefere parar a entregar um número errado:
+
+| Risco | O que aconteceria se passasse | O que o pipeline faz |
+| --- | --- | --- |
+| Mês faltando em série mensal | O número-índice quebraria, e todo reajuste que atravessasse aquele mês sairia errado | R3 falha o Job antes de gravar a Silver |
+| Mês ainda não encerrado (Selic parcial, câmbio do mês corrente) | Reajuste calculado com valor provisório | R1 marca a linha; a Gold usa só meses fechados |
+| Valor que não converte para número | Linha vazia tratada como zero | R2 retira a linha e guarda o motivo em `silver.indices_rejeitados` |
+| Arquivo incompleto entre a API e a Bronze | Cotação perdida sem nenhum aviso (aconteceu em 10/12/2026) | A conferência landing × Bronze parou o Job |
+| Resposta vazia da API | "Nenhum dado" confundido com "zero" | Resposta sem corpo é falha, com nova tentativa |
+| Gold diferente da Silver | Calculadora com número diferente da base | `assert_true` por índice; o Job falha |
+| JSON da calculadora diferente da Gold | Página publicada com dado incompleto | Conferência na exportação; o Job falha |
+| Número diferente do oficial | Perda de confiança na ferramenta | Comparação com valores publicados (IGP-M 2020: 23,14%; IPCA 2021: 10,06%) |
 
 ## Evidências
 
@@ -308,9 +343,9 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 
 **Fora da versão atual:** IST (Anatel, telecom), que não está em nenhuma das duas APIs; índices setoriais da FGV (como os IPAs por segmento), frequentes em fórmulas paramétricas, cujos dados são pagos (a calculadora já aceita fórmulas, mas só com os índices do catálogo); INCC-M (a série existe no SGS, código 7456).
 
-## Onde travei
+## Principais desafios e aprendizados
 
-| Problema | Causa | Solução |
+| Desafio | Causa | Solução e aprendizado |
 | --- | --- | --- |
 | `ipca 2026` falhou com `304 Not Modified` sem corpo | Instabilidade intermitente do servidor do Banco Central (a mesma consulta respondia `200` minutos depois) | `304` entrou nas respostas com nova tentativa; a janela do ano corrente termina hoje, e não em 31/12 |
 | `size(value)` falhou na Bronze do Ipeadata | Com `inferColumnTypes = false`, o campo `value` é gravado como texto JSON, não como array | `from_json` só na conferência e na Silver; a Bronze continua fiel |
