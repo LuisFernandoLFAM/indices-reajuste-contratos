@@ -1,0 +1,32 @@
+# Validação automática a cada push e pull request (não precisa do Databricks).
+name: Validar repositório
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Preparar o Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar as ferramentas de validação
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint do Python (ruff)
+        run: ruff check .
+
+      - name: Catálogo, bundle, dados da calculadora e segredos
+        run: python scripts/validar_repositorio.py

@@ -1,0 +1,12 @@
+# Estatística de linguagens do GitHub (Linguist).
+# YAML é tratado como "dado" e não entra no gráfico por padrão; aqui ele conta,
+# porque o Job do pipeline é definido em YAML (Databricks Asset Bundles).
+*.yml linguist-detectable=true linguist-language=YAML
+*.yaml linguist-detectable=true linguist-language=YAML
+
+# A pasta docs/ é tratada como documentação e fica fora do gráfico.
+# A calculadora é código de verdade (HTML, CSS e JavaScript), então ela conta.
+docs/index.html linguist-documentation=false linguist-detectable=true
+
+# Arquivo gerado pelo Job: não é código escrito à mão.
+docs/data/*.json linguist-generated=true

@@ -1,0 +1,3 @@
+# Ferramentas usadas na validação (CI e uso local). Não vão para o Databricks.
+pyyaml==6.0.3
+ruff==0.16.9

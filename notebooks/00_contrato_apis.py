@@ -142,7 +142,7 @@ def ipea_metadados(codigo):
 # COMMAND ----------
 
 linhas = []
-for chave, cfg in INDICES.items():
+for cfg in INDICES.values():
     if cfg["fonte"] != "bcb":
         continue
     r = chamar(URL_BCB.format(codigo=cfg["codigo"]) + "/ultimos/2", {"formato": "json"})

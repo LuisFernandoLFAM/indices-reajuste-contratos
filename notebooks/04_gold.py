@@ -29,8 +29,6 @@
 import json
 import os
 
-from pyspark.sql import functions as F
-
 dbutils.widgets.text("catalogo", "reajuste")
 CATALOGO = dbutils.widgets.get("catalogo").strip()
 

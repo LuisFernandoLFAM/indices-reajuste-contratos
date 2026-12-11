@@ -1,5 +1,7 @@
 # indices-reajuste-contratos
 
+[![Validar repositório](https://github.com/LuisFernandoLFAM/indices-reajuste-contratos/actions/workflows/validar.yml/badge.svg)](https://github.com/LuisFernandoLFAM/indices-reajuste-contratos/actions/workflows/validar.yml)
+
 Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e outros) no Databricks Free Edition. O pipeline busca as séries nas APIs do **Banco Central (SGS)** e do **Ipeadata**, organiza tudo em camadas (landing, Bronze, Silver e Gold) e entrega tabelas prontas para quem prepara licitações, elabora propostas ou gere contratos responder: **qual índice encarece mais um contrato, em qualquer período?** Serve aos dois lados do contrato: quem contrata (órgãos públicos, empresas estatais e de economia mista, empresas privadas) e quem fornece.
 
 > **Contexto:** desafio técnico de Engenharia de Dados (nível Pleno) da EmpregaDados.
@@ -154,6 +156,12 @@ O Job `pipeline_reajuste` executa: `setup` → `bronze_bcb` e `bronze_ipea` em p
 | `docs/index.html` | Calculadora de reajuste (GitHub Pages) |
 | `docs/data/painel.json` | Dados da calculadora, copiados do volume `gold.exportacoes` |
 | `docs/evidencias/` | Prints das execuções e da calculadora |
+| `scripts/validar_repositorio.py` | Validação sem Databricks: catálogo, bundle, dados da calculadora e busca de segredos |
+| `.github/workflows/validar.yml` | CI: roda o ruff e a validação a cada push |
+| `pyproject.toml` | Configuração do ruff (lint do Python) |
+| `requirements-dev.txt` | Ferramentas da validação, com versões fixas |
+| `.gitattributes` | Faz o YAML do bundle e a calculadora contarem nas linguagens do GitHub |
+| `LICENSE` | Licença MIT |
 
 ## Pré-requisitos
 
@@ -179,6 +187,14 @@ databricks bundle run pipeline_reajuste -p <perfil> --params extrair=nao
 
 # 5. Atualizar os dados da calculadora (depois de uma execução do Job)
 databricks fs cp dbfs:/Volumes/reajuste/gold/exportacoes/painel.json docs/data/painel.json -p <perfil> --overwrite
+```
+
+Para validar o repositório sem o Databricks (o mesmo que o CI roda):
+
+```text
+pip install -r requirements-dev.txt
+ruff check .
+python scripts/validar_repositorio.py
 ```
 
 No target `dev`, o bundle aplica o prefixo `[dev <usuário>]` ao Job e pausa o agendamento diário (9h, horário de Brasília).
@@ -275,6 +291,7 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | **Gold × Silver** | `assert_true` por índice: observações, meses, janelas de 12 meses e anos | 10 índices conferidos, todos fecham |
 | **Gold × painel.json** | Pontos exportados = meses da Gold + mês-base de cada série mensal; anos = anos completos da Gold; mesmos índices | O Job falha se o JSON não bater com a Gold |
 | **Idempotência** | MERGE por chave com condição de versão; só chaves novas ou alteradas entram no MERGE | 2º MERGE: **0 linhas** afetadas; Job com `extrair=nao`: 0 chaves novas ou alteradas |
+| **Repositório consistente** | CI a cada push: ruff no Python; catálogo, Job (cada tarefa aponta para um notebook que existe), dados da calculadora e busca de tokens | Selo "Validar repositório" no topo deste README |
 | **Erro nunca vira zero** | Resposta sem corpo ou vazia é falha, não "nenhum dado"; `404` só é aceito como "ainda sem dados" no ano corrente | Falhas reais param a extração com a lista das fatias afetadas |
 | **Números corretos** | Comparação com valores oficiais publicados | IGP-M 2020: 23,14%; IPCA 2021: 10,06%; IPCA 2020: 4,52%; IGP-M em 12 meses até mai/2021: 37,06% |
 
@@ -367,4 +384,4 @@ Em contrato, o índice vira dinheiro. Num contrato de R$ 1 milhão, cada 0,1 pon
 
 ---
 
-**Autor:** Luis Fernando Araujo Martins ([GitHub](https://github.com/LuisFernandoLFAM))
+**Autor:** Luis Fernando Araujo Martins ([GitHub](https://github.com/LuisFernandoLFAM)) · Licença [MIT](LICENSE)

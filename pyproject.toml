@@ -1,0 +1,20 @@
+# Configuração do ruff, o verificador de estilo e de erros do código Python.
+# Uso: ruff check .   (o mesmo comando roda no CI a cada push)
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+# E/W: estilo (pycodestyle) · F: erros reais (pyflakes) · I: ordem dos imports
+# UP: sintaxe moderna · B: armadilhas comuns (bugbear)
+select = ["E", "W", "F", "I", "UP", "B"]
+ignore = [
+    "E501",   # células de markdown dos notebooks têm linhas longas de propósito
+    "UP017",  # timezone.utc é explícito e funciona em qualquer versão do Python
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebooks do Databricks: spark, dbutils e display vêm do runtime,
+# e cada célula pode ter os seus próprios imports.
+"notebooks/*.py" = ["F821", "E402"]
