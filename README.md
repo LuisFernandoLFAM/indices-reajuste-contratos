@@ -26,7 +26,7 @@ Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e ou
 | Idempotência | **0 linhas** afetadas no 2º MERGE |
 | Qualidade | **3 regras** (R1 marca, R2 retira, R3 falha o Job) e **5 conferências** entre camadas que param o Job |
 | Job | **6 de 6 tarefas** concluídas em **3 min 9 s** |
-| Repositório | CI com ruff e validação a cada push |
+| Repositório | CI a cada push: ruff, validação e busca de segredos em todo o histórico do Git (gitleaks) |
 | Resposta | **INCC-DI** é o índice que mais encarece: **6,74%** em 12 meses e **45,31%** em 5 anos |
 
 ---
@@ -190,7 +190,7 @@ A Bronze acumula todas as extrações (é o histórico); a Silver guarda só a v
 ```text
 indices-reajuste-contratos/
 ├── .github/workflows/
-│   └── validar.yml                  # CI: ruff e validação a cada push
+│   └── validar.yml                  # CI: ruff, validação e gitleaks a cada push
 ├── config/
 │   └── indices.json                 # catálogo de índices (fonte única)
 ├── docs/                            # site do GitHub Pages
@@ -277,7 +277,7 @@ No target `dev`, o bundle aplica o prefixo `[dev <usuário>]` ao Job e pausa o a
 | Comando com caminho `/Workspace/...` falha no Git Bash | O Git Bash converte caminhos iniciados por `/` em caminhos do Windows | Use o PowerShell |
 | O agendamento diário não dispara | No target `dev` (modo development), o bundle pausa o agendamento | Comportamento esperado: rode com `bundle run`. Para agendar de verdade, crie um target sem `mode: development` |
 | Uma nova execução não começa | `max_concurrent_runs: 1`: já existe uma execução em andamento | Espere a execução atual terminar |
-| O selo "Validar repositório" fica vermelho | O ruff ou a validação encontrou um problema | Rode `ruff check .` e `python scripts/validar_repositorio.py` na sua máquina: a mensagem diz o arquivo e o problema |
+| O selo "Validar repositório" fica vermelho | O ruff, a validação ou o gitleaks encontrou um problema | Rode `ruff check .` e `python scripts/validar_repositorio.py` na sua máquina: a mensagem diz o arquivo e o problema. Se foi o gitleaks, o log do CI mostra o arquivo e o commit (com o segredo mascarado): troque a credencial exposta e só depois limpe o histórico |
 
 ## 🏅 Camadas
 
@@ -360,7 +360,8 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | **Gold × Silver** | `assert_true` por índice: observações, meses, janelas de 12 meses e anos | 10 índices conferidos, todos fecham |
 | **Gold × painel.json** | Pontos exportados = meses da Gold + mês-base de cada série mensal; anos = anos completos da Gold; mesmos índices | O Job falha se o JSON não bater com a Gold |
 | **Idempotência** | MERGE por chave com condição de versão; só chaves novas ou alteradas entram no MERGE | 2º MERGE: **0 linhas** afetadas; Job com `extrair=nao`: 0 chaves novas ou alteradas |
-| **Repositório consistente** | CI a cada push: ruff no Python; catálogo, Job (cada tarefa aponta para um notebook que existe), dados da calculadora e busca de tokens | Selo "Validar repositório" no topo deste README |
+| **Repositório consistente** | CI a cada push: ruff no Python; catálogo, Job (cada tarefa aponta para um notebook que existe), dados da calculadora e busca de tokens nos arquivos atuais | Selo "Validar repositório" no topo deste README |
+| **Nenhum segredo no histórico** | gitleaks no CI varre todos os commits, não só os arquivos atuais (versão fixa, com o SHA-256 do binário conferido antes de rodar) | O CI falha se encontrar uma credencial em qualquer commit |
 | **Erro nunca vira zero** | Resposta sem corpo ou vazia é falha, não "nenhum dado"; `404` só é aceito como "ainda sem dados" no ano corrente | Falhas reais param a extração com a lista das fatias afetadas |
 | **Números corretos** | Comparação com valores oficiais publicados | IGP-M 2020: 23,14%; IPCA 2021: 10,06%; IPCA 2020: 4,52%; IGP-M em 12 meses até mai/2021: 37,06% |
 
