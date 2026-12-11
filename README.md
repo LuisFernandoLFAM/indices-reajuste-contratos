@@ -1,6 +1,12 @@
 # indices-reajuste-contratos
 
 [![Validar repositório](https://github.com/LuisFernandoLFAM/indices-reajuste-contratos/actions/workflows/validar.yml/badge.svg)](https://github.com/LuisFernandoLFAM/indices-reajuste-contratos/actions/workflows/validar.yml)
+![Databricks](https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white)
+![Delta Lake](https://img.shields.io/badge/Delta%20Lake-Unity%20Catalog-00ADD4)
+![PySpark](https://img.shields.io/badge/Python-PySpark-3776AB?logo=python&logoColor=white)
+![Spark SQL](https://img.shields.io/badge/SQL-Spark%20SQL-E25A1C?logo=apachespark&logoColor=white)
+![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Chart.js-222222?logo=githubpages&logoColor=white)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
 
 Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e outros) no Databricks Free Edition. O pipeline busca as séries nas APIs do **Banco Central (SGS)** e do **Ipeadata**, organiza tudo em camadas (landing, Bronze, Silver e Gold) e entrega tabelas prontas para quem prepara licitações, elabora propostas ou gere contratos responder: **qual índice encarece mais um contrato, em qualquer período?** Serve aos dois lados do contrato: quem contrata (órgãos públicos, empresas estatais e de economia mista, empresas privadas) e quem fornece.
 
@@ -10,31 +16,45 @@ Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e ou
 
 ![Calculadora comparando IPCA, IGP-M, INCC-DI e ICTI em 12 meses](docs/evidencias/05_calculadora_comparar_4_indices.jpg)
 
----
+## 📌 Resumo em números
 
-## Sumário
-
-- [A pergunta e a resposta](#a-pergunta-e-a-resposta)
-- [Calculadora de reajuste](#calculadora-de-reajuste)
-- [Fontes de dados](#fontes-de-dados)
-- [Catálogo de índices](#catálogo-de-índices)
-- [Arquitetura](#arquitetura)
-- [Estrutura do repositório](#estrutura-do-repositório)
-- [Pré-requisitos](#pré-requisitos)
-- [Início rápido](#início-rápido)
-- [Parâmetros](#parâmetros)
-- [Camadas](#camadas)
-- [Como o pipeline garante o que promete](#como-o-pipeline-garante-o-que-promete)
-- [Custos que vão além do dinheiro](#custos-que-vão-além-do-dinheiro)
-- [Evidências](#evidências)
-- [Decisões e limitações conhecidas](#decisões-e-limitações-conhecidas)
-- [Principais desafios e aprendizados](#principais-desafios-e-aprendizados)
-- [Próximos passos](#próximos-passos)
-- [Veja também](#veja-também)
+| Indicador | Valor |
+| --- | --- |
+| Índices no catálogo | **10** (7 de preço, 1 de juros e 2 de câmbio), de 2 APIs públicas sem chave |
+| Histórico | **De jan/2016 em diante:** 10 anos completos para todos os índices |
+| Silver | **6.534 linhas**, com balanço exato contra a Bronze (6.570 = 36 fora do escopo + 0 rejeitadas + 6.534) |
+| Idempotência | **0 linhas** afetadas no 2º MERGE |
+| Qualidade | **3 regras** (R1 marca, R2 retira, R3 falha o Job) e **5 conferências** entre camadas que param o Job |
+| Job | **6 de 6 tarefas** concluídas em **3 min 9 s** |
+| Repositório | CI com ruff e validação a cada push |
+| Resposta | **INCC-DI** é o índice que mais encarece: **6,74%** em 12 meses e **45,31%** em 5 anos |
 
 ---
 
-## A pergunta e a resposta
+## 📑 Sumário
+
+- [🎯 A pergunta e a resposta](#-a-pergunta-e-a-resposta)
+- [🧮 Calculadora de reajuste](#-calculadora-de-reajuste)
+- [🌐 Fontes de dados](#-fontes-de-dados)
+- [📚 Catálogo de índices](#-catálogo-de-índices)
+- [🧱 Arquitetura](#-arquitetura)
+- [📂 Estrutura do repositório](#-estrutura-do-repositório)
+- [📋 Pré-requisitos](#-pré-requisitos)
+- [🚀 Início rápido](#-início-rápido)
+- [🔧 Parâmetros](#-parâmetros)
+- [🚧 Onde pode travar (e o que fazer)](#-onde-pode-travar-e-o-que-fazer)
+- [🏅 Camadas](#-camadas)
+- [✅ Como o pipeline garante o que promete](#-como-o-pipeline-garante-o-que-promete)
+- [💡 Custos que vão além do dinheiro](#-custos-que-vão-além-do-dinheiro)
+- [📸 Evidências](#-evidências)
+- [🧭 Decisões e limitações conhecidas](#-decisões-e-limitações-conhecidas)
+- [🧩 Principais desafios e aprendizados](#-principais-desafios-e-aprendizados)
+- [🔭 Próximos passos](#-próximos-passos)
+- [🔗 Veja também](#-veja-também)
+
+---
+
+## 🎯 A pergunta e a resposta
 
 Contratos de serviços, obras e fornecimentos com mais de um ano de duração costumam ter uma cláusula de reajuste que aponta um índice, ou uma combinação de índices. Na preparação de uma licitação, na elaboração de uma proposta ou na gestão de um contrato, o analista precisa saber:
 
@@ -57,9 +77,9 @@ Contratos de serviços, obras e fornecimentos com mais de um ano de duração co
 - **Out/2026 é o último mês publicado por todos os índices de preço.** Cada índice tem uma data de divulgação; comparar meses diferentes distorceria o ranking.
 - **O INCC-DI é o índice que mais encarece contratos** no período: lidera em 12 meses e no acumulado de cinco anos (primeiro lugar em 2 dos 5 anos).
 - **O IGP-M e o IGP-DI são os mais imprevisíveis:** oscilam cerca de 2,6 vezes mais que o IPCA. O IGP-M subiu 23,14% em 2020 e chegou a 37,06% em 12 meses (mai/2021), mas fechou 2025 em −1,04%. Para quem contrata, isso é risco; para quem fornece, também.
-- **Para qualquer outro período**, a tabela `gold.indice_mensal` responde com uma divisão: número-índice do mês final ÷ número-índice do mês inicial − 1. A [calculadora](#calculadora-de-reajuste) faz essa conta para o analista.
+- **Para qualquer outro período**, a tabela `gold.indice_mensal` responde com uma divisão: número-índice do mês final ÷ número-índice do mês inicial − 1. A [calculadora](#-calculadora-de-reajuste) faz essa conta para o analista.
 
-## Calculadora de reajuste
+## 🧮 Calculadora de reajuste
 
 Página estática publicada no GitHub Pages: [luisfernandolfam.github.io/indices-reajuste-contratos](https://luisfernandolfam.github.io/indices-reajuste-contratos/). Não tem servidor nem banco: a última tarefa do Job grava um recorte da Gold em JSON, e a página faz as contas no navegador.
 
@@ -92,7 +112,7 @@ A página recusa o cálculo (e explica o motivo) quando os pesos não somam 1, q
 | Cópia publicada | `docs/data/painel.json` |
 | Página | `docs/index.html` (HTML, CSS e JavaScript, gráficos com Chart.js) |
 
-## Fontes de dados
+## 🌐 Fontes de dados
 
 | Fonte | API | Autenticação | Fatiamento |
 | --- | --- | --- | --- |
@@ -101,7 +121,7 @@ A página recusa o cálculo (e explica o motivo) quando os pesos não somam 1, q
 
 O comportamento real das duas APIs foi testado antes da construção, no notebook [`notebooks/00_contrato_apis.py`](notebooks/00_contrato_apis.py).
 
-## Catálogo de índices
+## 📚 Catálogo de índices
 
 A lista de índices vive em [`config/indices.json`](config/indices.json), versionada no Git. É a fonte única: a Bronze lê dali o que extrair, a Silver a periodicidade e a Gold o catálogo. Acrescentar um índice é acrescentar uma linha nesse arquivo.
 
@@ -118,7 +138,7 @@ A lista de índices vive em [`config/indices.json`](config/indices.json), versio
 | Dólar (venda) | BCB | Câmbio | BCB 1 | Diária | Equipamentos, peças e insumos importados |
 | Euro (venda) | BCB | Câmbio | BCB 21619 | Diária | Importação da Europa |
 
-## Arquitetura
+## 🧱 Arquitetura
 
 ```mermaid
 flowchart TD
@@ -140,36 +160,70 @@ flowchart TD
 
 O Job `pipeline_reajuste` executa: `setup` → `bronze_bcb` e `bronze_ipea` em paralelo → `silver` → `gold` → `exportar_painel`.
 
-## Estrutura do repositório
+### Objetos no Unity Catalog
 
-| Caminho | Conteúdo |
-| --- | --- |
-| `notebooks/00_contrato_apis.py` | Sondagem das APIs (não grava nada) |
-| `notebooks/01_setup.py` | Catálogo `reajuste`, schemas `bronze`, `silver`, `gold` e volumes `landing`, `checkpoints` e `exportacoes` |
-| `notebooks/02_bronze.py` | Extração para a landing e carga incremental na Bronze (um notebook para as duas fontes) |
-| `notebooks/03_silver.py` | Silver com contrato, regras de qualidade e MERGE idempotente |
-| `notebooks/04_gold.py` | Tabelas Gold, conferência com a Silver e a resposta |
-| `notebooks/05_exportar_painel.py` | Recorte da Gold em JSON para a calculadora |
-| `config/indices.json` | Catálogo de índices (fonte única) |
-| `databricks.yml` | Configuração do bundle |
-| `resources/pipeline_reajuste.job.yml` | Definição do Job |
-| `docs/index.html` | Calculadora de reajuste (GitHub Pages) |
-| `docs/data/painel.json` | Dados da calculadora, copiados do volume `gold.exportacoes` |
-| `docs/evidencias/` | Prints das execuções e da calculadora |
-| `scripts/validar_repositorio.py` | Validação sem Databricks: catálogo, bundle, dados da calculadora e busca de segredos |
-| `.github/workflows/validar.yml` | CI: roda o ruff e a validação a cada push |
-| `pyproject.toml` | Configuração do ruff (lint do Python) |
-| `requirements-dev.txt` | Ferramentas da validação, com versões fixas |
-| `.gitattributes` | Faz o YAML do bundle e a calculadora contarem nas linguagens do GitHub |
-| `LICENSE` | Licença MIT |
+Contagem de linhas em 11/12/2026.
 
-## Pré-requisitos
+```text
+reajuste                          catálogo
+├── bronze
+│   ├── landing                   volume · JSON das APIs, byte a byte
+│   ├── checkpoints               volume · estado do Auto Loader
+│   ├── bcb_raw                   1 linha por registro da API e extração · 7.491 linhas
+│   └── ipea_raw                  1 linha por arquivo extraído · 3 linhas
+├── silver
+│   ├── indices_valores           1 linha por índice × data · 6.534 linhas
+│   ├── indices_rejeitados        linhas retiradas pela R2, com o motivo · 0 linhas
+│   └── qualidade_execucoes       resultado das regras em cada execução · 18 linhas
+└── gold
+    ├── dim_indices               1 linha por índice · 10 linhas
+    ├── indice_mensal             1 linha por índice × mês (número-índice) · 1.307 linhas
+    ├── variacao_12m              1 linha por índice × mês (reajuste em 12 meses) · 1.187 linhas
+    ├── comparativo_anual         1 linha por índice × ano · 110 linhas
+    └── exportacoes               volume · painel.json da calculadora
+```
+
+A Bronze acumula todas as extrações (é o histórico); a Silver guarda só a versão mais recente de cada índice × data.
+
+## 📂 Estrutura do repositório
+
+```text
+indices-reajuste-contratos/
+├── .github/workflows/
+│   └── validar.yml                  # CI: ruff e validação a cada push
+├── config/
+│   └── indices.json                 # catálogo de índices (fonte única)
+├── docs/                            # site do GitHub Pages
+│   ├── index.html                   # calculadora de reajuste (HTML, CSS e JavaScript)
+│   ├── data/painel.json             # dados da calculadora, copiados do volume gold.exportacoes
+│   └── evidencias/                  # prints das execuções e da calculadora
+├── notebooks/
+│   ├── 00_contrato_apis.py          # sondagem das APIs (não grava nada)
+│   ├── 01_setup.py                  # catálogo, schemas e volumes
+│   ├── 02_bronze.py                 # API → landing → Bronze (Auto Loader); uma tarefa por fonte
+│   ├── 03_silver.py                 # contrato, regras de qualidade e MERGE idempotente
+│   ├── 04_gold.py                   # tabelas Gold, conferência com a Silver e a resposta
+│   └── 05_exportar_painel.py        # recorte da Gold em JSON para a calculadora
+├── resources/
+│   └── pipeline_reajuste.job.yml    # Job: 6 tarefas, parâmetros e agendamento
+├── scripts/
+│   └── validar_repositorio.py       # validação sem Databricks: catálogo, bundle, painel e segredos
+├── .gitattributes                   # YAML do bundle e calculadora contam nas linguagens do GitHub
+├── .gitignore
+├── databricks.yml                   # configuração do bundle (target dev)
+├── LICENSE                          # licença MIT
+├── pyproject.toml                   # configuração do ruff (lint do Python)
+├── requirements-dev.txt             # ferramentas da validação, com versões fixas
+└── README.md
+```
+
+## 📋 Pré-requisitos
 
 - Conta no **Databricks Free Edition** (serverless).
 - **Databricks CLI** 0.218 ou mais nova, com um perfil configurado (`databricks auth login`). O endereço do workspace vem do perfil e não fica no repositório.
 - Nenhuma chave de API: as duas fontes são públicas.
 
-## Início rápido
+## 🚀 Início rápido
 
 ```text
 # 1. Validar e publicar o bundle (cria o Job no workspace)
@@ -199,7 +253,7 @@ python scripts/validar_repositorio.py
 
 No target `dev`, o bundle aplica o prefixo `[dev <usuário>]` ao Job e pausa o agendamento diário (9h, horário de Brasília).
 
-## Parâmetros
+## 🔧 Parâmetros
 
 | Parâmetro | Nível | Padrão | Para que serve |
 | --- | --- | --- | --- |
@@ -210,7 +264,22 @@ No target `dev`, o bundle aplica o prefixo `[dev <usuário>]` ao Job e pausa o a
 | `indice` | Tarefa (`bronze_*`) | `todos` | Permite reprocessar um único índice |
 | `prova_idempotencia` | Tarefa (`silver`) | `sim` | Executa o MERGE uma segunda vez e exige 0 linhas afetadas |
 
-## Camadas
+## 🚧 Onde pode travar (e o que fazer)
+
+| Sintoma | Causa provável | O que fazer |
+| --- | --- | --- |
+| `bronze_bcb` falha com `Extração com falha em N fatia(s)`, citando `304` ou `5xx` | Instabilidade do servidor do Banco Central; a mesma consulta costuma responder minutos depois | O notebook já tenta 6 vezes e o Job repete a tarefa 2 vezes, com 1 minuto de intervalo. Se ainda falhar, rode o Job de novo mais tarde: o checkpoint impede que algo já carregado seja relido |
+| `Arquivos incompletos na Bronze (fatia, API, Bronze)` | Um arquivo da landing foi sobrescrito ou editado depois de carregado, e o Auto Loader não relê arquivo já processado | Não edite arquivos da landing. Rode o Job com `extrair=sim`: a nova extração grava um arquivo novo, com data e hora no nome |
+| `R3: N mês(es) faltando nas séries [...]`, e a Silver não é gravada | A API deixou de devolver um mês, ou um ano não foi extraído | Consulte `silver.qualidade_execucoes` e rode o Job com `anos=<ano do mês faltando>` |
+| `exportar_painel` falha com `JSON com N pontos mensais; a Gold tem M` | O recorte exportado não bate com a Gold (por exemplo, índice novo no catálogo ainda sem dados) | Confira se o índice novo chegou à Silver e rode o Job completo |
+| A calculadora mostra dados antigos | A cópia do `painel.json` para o repositório é manual | Rode o passo 5 do [Início rápido](#-início-rápido) e faça commit de `docs/data/painel.json`; o GitHub Pages publica em cerca de 1 minuto |
+| `bundle deploy` ou `bundle run` pede o host ou falha na autenticação | Perfil da CLI ausente ou com login vencido | `databricks auth login -p <perfil>` e repita o comando com `-p <perfil>` |
+| Comando com caminho `/Workspace/...` falha no Git Bash | O Git Bash converte caminhos iniciados por `/` em caminhos do Windows | Use o PowerShell |
+| O agendamento diário não dispara | No target `dev` (modo development), o bundle pausa o agendamento | Comportamento esperado: rode com `bundle run`. Para agendar de verdade, crie um target sem `mode: development` |
+| Uma nova execução não começa | `max_concurrent_runs: 1`: já existe uma execução em andamento | Espere a execução atual terminar |
+| O selo "Validar repositório" fica vermelho | O ruff ou a validação encontrou um problema | Rode `ruff check .` e `python scripts/validar_repositorio.py` na sua máquina: a mensagem diz o arquivo e o problema |
+
+## 🏅 Camadas
 
 ### Landing
 
@@ -281,7 +350,7 @@ Todas as tabelas são recriadas a cada execução (`CREATE OR REPLACE`), com `CO
 
 O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa função de janela. Para o câmbio, a variação mensal é a da cotação média do mês.
 
-## Como o pipeline garante o que promete
+## ✅ Como o pipeline garante o que promete
 
 | Garantia | Como | Resultado |
 | --- | --- | --- |
@@ -295,7 +364,7 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | **Erro nunca vira zero** | Resposta sem corpo ou vazia é falha, não "nenhum dado"; `404` só é aceito como "ainda sem dados" no ano corrente | Falhas reais param a extração com a lista das fatias afetadas |
 | **Números corretos** | Comparação com valores oficiais publicados | IGP-M 2020: 23,14%; IPCA 2021: 10,06%; IPCA 2020: 4,52%; IGP-M em 12 meses até mai/2021: 37,06% |
 
-## Custos que vão além do dinheiro
+## 💡 Custos que vão além do dinheiro
 
 O Free Edition não cobra em dinheiro, mas todo processamento consome a cota diária de computação. Em uma conta de nuvem, esse mesmo consumo vira fatura. E, em contratos, um dado errado custa mais caro do que qualquer processamento. O pipeline trata dos dois custos.
 
@@ -329,7 +398,7 @@ Em contrato, o índice vira dinheiro. Num contrato de R$ 1 milhão, cada 0,1 pon
 | JSON da calculadora diferente da Gold | Página publicada com dado incompleto | Conferência na exportação; o Job falha |
 | Número diferente do oficial | Perda de confiança na ferramenta | Comparação com valores publicados (IGP-M 2020: 23,14%; IPCA 2021: 10,06%) |
 
-## Evidências
+## 📸 Evidências
 
 | Evidência | Arquivo |
 | --- | --- |
@@ -343,7 +412,7 @@ Em contrato, o índice vira dinheiro. Num contrato de R$ 1 milhão, cada 0,1 pon
 | Calculadora no modo escuro | [07_calculadora_modo_escuro.jpg](docs/evidencias/07_calculadora_modo_escuro.jpg) |
 | Calculadora no celular | [08_calculadora_celular.jpg](docs/evidencias/08_calculadora_celular.jpg) |
 
-## Decisões e limitações conhecidas
+## 🧭 Decisões e limitações conhecidas
 
 | Decisão | Motivo |
 | --- | --- |
@@ -360,7 +429,7 @@ Em contrato, o índice vira dinheiro. Num contrato de R$ 1 milhão, cada 0,1 pon
 
 **Fora da versão atual:** IST (Anatel, telecom), que não está em nenhuma das duas APIs; índices setoriais da FGV (como os IPAs por segmento), frequentes em fórmulas paramétricas, cujos dados são pagos (a calculadora já aceita fórmulas, mas só com os índices do catálogo); INCC-M (a série existe no SGS, código 7456).
 
-## Principais desafios e aprendizados
+## 🧩 Principais desafios e aprendizados
 
 | Desafio | Causa | Solução e aprendizado |
 | --- | --- | --- |
@@ -371,13 +440,13 @@ Em contrato, o índice vira dinheiro. Num contrato de R$ 1 milhão, cada 0,1 pon
 | Job falhou na conferência landing × Bronze (`dolar 2026`: API 235, Bronze 234) ao rodar duas vezes no mesmo dia | O nome do arquivo tinha só a data: a 2ª execução sobrescreveu o arquivo do dia com a cotação nova, e o Auto Loader não relê arquivo já processado. A conferência pegou a perda | Hora no nome do arquivo (`AAAA-MM-DD_HHMMSS`); a Silver ordena as versões por data e hora |
 | `databricks repos create` falhou no Git Bash | O Git Bash converte caminhos iniciados por `/` em caminhos do Windows | Comandos da CLI com `/Workspace/...` executados no PowerShell |
 
-## Próximos passos
+## 🔭 Próximos passos
 
 - **Atualização automática da calculadora:** hoje a cópia do `painel.json` para o repositório é manual; uma GitHub Action agendada pode buscar o arquivo do volume e publicar.
 - **Ranking por uso:** quais índices os contratos públicos mais usam, e qual o mais comum por setor (TI, obras, serviços). A informação está nas cláusulas de reajuste dos contratos (PDFs do PNCP).
 - Mais índices: INCC-M, IST e índices setoriais.
 
-## Veja também
+## 🔗 Veja também
 
 - [compras-fab-pncp](https://github.com/LuisFernandoLFAM/compras-fab-pncp): pipeline das compras públicas da Força Aérea Brasileira (PNCP). Este projeto olha o outro lado do contrato: o reajuste.
 - [lakehouse-sismico](https://github.com/LuisFernandoLFAM/lakehouse-sismico): pipeline de dados sísmicos (USGS e EMSC) no Databricks, com arquitetura medalhão e Job em bundle.
