@@ -1,4 +1,4 @@
-# indices-reajuste-contratos
+# Índices de Reajuste de Contratos
 
 [![Validar repositório](https://github.com/LuisFernandoLFAM/indices-reajuste-contratos/actions/workflows/validar.yml/badge.svg)](https://github.com/LuisFernandoLFAM/indices-reajuste-contratos/actions/workflows/validar.yml)
 ![Databricks](https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white)
@@ -22,7 +22,7 @@ Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e ou
 | --- | --- |
 | Índices no catálogo | **10** (7 de preço, 1 de juros e 2 de câmbio), de 2 APIs públicas sem chave |
 | Histórico | **De jan/2016 em diante:** 10 anos completos para todos os índices |
-| Silver | **6.534 linhas**, com balanço exato contra a Bronze (6.570 = 36 fora do escopo + 0 rejeitadas + 6.534) |
+| Silver | **6.534 linhas** na execução de 10/12/2026, com balanço exato contra a Bronze (6.570 = 36 fora do escopo + 0 rejeitadas + 6.534) |
 | Idempotência | **0 linhas** afetadas no 2º MERGE |
 | Qualidade | **3 regras** (R1 marca, R2 retira, R3 falha o Job) e **5 conferências** entre camadas que param o Job |
 | Job | **6 de 6 tarefas** concluídas em **3 min 9 s** |
@@ -321,6 +321,8 @@ Auto Loader com `trigger(availableNow=True)`, uma tabela e um checkpoint por fon
 
 **Decisão de escopo: de jan/2016 em diante.** O IPCA tem histórico desde 1980, mas o ICTI começa em 2013; a partir de 2016, os 10 índices têm a mesma janela de 10 anos completos.
 
+Balanço da execução de 10/12/2026 (a cada extração com dado novo, os números crescem e o balanço continua fechando):
+
 | Contagem | Linhas |
 | --- | --- |
 | Chaves distintas na Bronze | 6.570 |
@@ -361,7 +363,7 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | --- | --- | --- |
 | **Landing × API** | Cada arquivo é relido do volume e a contagem comparada com a resposta da API | 100 arquivos conferidos na carga inicial |
 | **Landing × Bronze** | Registros por arquivo na tabela = registros da API | Todos os arquivos da execução completos |
-| **Silver × Bronze** | Chaves da Bronze = fora do escopo + rejeitadas + Silver | 6.570 = 36 + 0 + 6.534 |
+| **Silver × Bronze** | Chaves da Bronze = fora do escopo + rejeitadas + Silver | 6.570 = 36 + 0 + 6.534 (execução de 10/12/2026) |
 | **Gold × Silver** | `assert_true` por índice: observações, meses, janelas de 12 meses e anos | 10 índices conferidos, todos fecham |
 | **Gold × painel.json** | Pontos exportados = meses da Gold + mês-base de cada série mensal; anos = anos completos da Gold; mesmos índices | O Job falha se o JSON não bater com a Gold |
 | **Idempotência** | MERGE por chave com condição de versão; só chaves novas ou alteradas entram no MERGE | 2º MERGE: **0 linhas** afetadas; Job com `extrair=nao`: 0 chaves novas ou alteradas |
