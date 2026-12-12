@@ -43,6 +43,7 @@
 
 import json
 import os
+import sys
 
 from pyspark.sql import functions as F
 
@@ -98,11 +99,10 @@ print(f"Silver: {SILVER}  |  {len(CATALOGO_INDICES)} índices no catálogo  |  p
 
 # COMMAND ----------
 
-RE_INDICE   = r"/landing/(?:bcb|ipea)/([^/]+)/"
-RE_EXTRACAO = r"extracao(?:=|%3D)([0-9]{4}-[0-9]{2}-[0-9]{2})"   # [0-9] e não \d: a barra seria removida dentro do texto SQL
-# Versão completa (data e hora). Arquivos antigos só têm a data; como texto, "2026-12-10" < "2026-12-10_174012",
-# então a comparação continua correta entre os dois formatos.
-RE_VERSAO   = r"extracao(?:=|%3D)([0-9]{4}-[0-9]{2}-[0-9]{2}(?:_[0-9]{6})?)"
+# As expressões regulares ficam em src/reajuste_lib.py, testadas no CI: índice e data de extração (só a data)
+# e versão (data e hora). Como texto, "2026-12-10" < "2026-12-10_174012": a ordem vale entre os dois formatos.
+sys.path.insert(0, f"{raiz_do_projeto()}/src")
+from reajuste_lib import RE_EXTRACAO, RE_INDICE, RE_VERSAO
 
 ESQUEMA_IPEA = "array<struct<SERCODIGO:string, VALDATA:string, VALVALOR:string>>"
 

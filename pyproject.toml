@@ -1,5 +1,5 @@
 # Configuração do ruff, o verificador de estilo e de erros do código Python.
-# Uso: ruff check .   (o mesmo comando roda no CI a cada push)
+# Uso: ruff check .   e   pytest   (os mesmos comandos rodam no CI a cada push)
 
 [tool.ruff]
 target-version = "py312"
@@ -18,3 +18,8 @@ ignore = [
 # Notebooks do Databricks: spark, dbutils e display vêm do runtime,
 # e cada célula pode ter os seus próprios imports.
 "notebooks/*.py" = ["F821", "E402"]
+
+[tool.pytest.ini_options]
+# Testes da lógica pura (src/reajuste_lib.py): sem Spark, sem Databricks e sem rede.
+testpaths = ["tests"]
+pythonpath = ["src"]

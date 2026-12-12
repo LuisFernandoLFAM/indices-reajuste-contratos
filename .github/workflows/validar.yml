@@ -30,6 +30,9 @@ jobs:
       - name: Lint do Python (ruff)
         run: ruff check .
 
+      - name: Testes da lógica pura (pytest)
+        run: pytest -v
+
       - name: Catálogo, bundle, dados da calculadora e segredos
         run: python scripts/validar_repositorio.py
 

@@ -1,3 +1,4 @@
 # Ferramentas usadas na validação (CI e uso local). Não vão para o Databricks.
+pytest==9.2.0
 pyyaml==6.0.3
 ruff==0.16.9

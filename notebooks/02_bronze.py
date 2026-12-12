@@ -26,6 +26,9 @@
 # MAGIC mesmo que ele seja sobrescrito. Com data e hora (UTC, `AAAA-MM-DD_HHMMSS`) no nome, cada execução gera um arquivo novo,
 # MAGIC nenhum dado novo fica para trás e a Bronze guarda o histórico de cada extração.
 # MAGIC A Silver decide qual valor vale para cada índice e data (o da extração mais recente, pela data e hora do nome do arquivo).
+# MAGIC
+# MAGIC **Lógica testada fora do Databricks:** a janela de anos, o nome do arquivo, as novas tentativas e as regras de resposta das APIs
+# MAGIC ficam em `src/reajuste_lib.py`, coberto pelos testes de `tests/` (pytest) a cada push. Este notebook só orquestra.
 
 # COMMAND ----------
 
@@ -50,10 +53,9 @@
 
 import json
 import os
+import sys
 import time
-from datetime import date, datetime, timezone
-
-import requests
+from datetime import datetime, timezone
 
 dbutils.widgets.text("catalogo", "reajuste")
 dbutils.widgets.dropdown("fonte", "bcb", ["bcb", "ipea"])
@@ -67,22 +69,22 @@ INDICE   = dbutils.widgets.get("indice").strip().lower()
 ANOS_TXT = dbutils.widgets.get("anos").strip().lower()
 EXTRAIR  = dbutils.widgets.get("extrair") == "sim"
 
-AGORA    = datetime.now(timezone.utc)                # o serverless roda em UTC; o nome do arquivo também
+
+def raiz_do_projeto():
+    """Pasta raiz do repositório, a partir do caminho deste notebook (…/notebooks/02_bronze)."""
+    caminho_nb = dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get()
+    raiz = os.path.dirname(os.path.dirname(caminho_nb))
+    return raiz if raiz.startswith("/Workspace") else f"/Workspace{raiz}"
+
+
+# Lógica pura (sem Spark) em src/reajuste_lib.py, coberta pelos testes de tests/ no CI
+sys.path.insert(0, f"{raiz_do_projeto()}/src")
+import reajuste_lib as lib
+
+AGORA    = datetime.now(timezone.utc)      # o serverless roda em UTC; o nome do arquivo também
 HOJE     = AGORA.date()
-EXTRACAO = AGORA.strftime("%Y-%m-%d_%H%M%S")       # data e hora: cada execução grava um arquivo novo
-
-
-def resolver_anos(texto):
-    """'recentes' -> ano corrente (+ anterior em jan/fev); '2025' -> [2025]; '2016-2026' -> [2016, ..., 2026]."""
-    if texto == "recentes":
-        return [HOJE.year - 1, HOJE.year] if HOJE.month <= 2 else [HOJE.year]
-    if "-" in texto:
-        inicio, fim = (int(p) for p in texto.split("-"))
-        return list(range(inicio, fim + 1))
-    return [int(texto)]
-
-
-ANOS = resolver_anos(ANOS_TXT)
+EXTRACAO = lib.nome_extracao(AGORA)        # data e hora: cada execução grava um arquivo novo
+ANOS     = lib.resolver_anos(ANOS_TXT, HOJE)
 assert all(2000 <= a <= HOJE.year for a in ANOS), f"Anos fora do intervalo aceito: {ANOS}"
 
 LANDING    = f"/Volumes/{CATALOGO}/bronze/landing/{FONTE}"
@@ -103,13 +105,6 @@ print(f"landing    {LANDING}\ntabela     {TABELA}\ncheckpoint {CHECKPOINT}")
 # MAGIC O caminho é resolvido a partir da localização deste notebook, então funciona tanto no Git folder quanto na cópia publicada pelo bundle.
 
 # COMMAND ----------
-
-def raiz_do_projeto():
-    """Pasta raiz do repositório, a partir do caminho deste notebook (…/notebooks/02_bronze)."""
-    caminho_nb = dbutils.notebook.entry_point.getDbutils().notebook().getContext().notebookPath().get()
-    raiz = os.path.dirname(os.path.dirname(caminho_nb))
-    return raiz if raiz.startswith("/Workspace") else f"/Workspace{raiz}"
-
 
 with open(f"{raiz_do_projeto()}/config/indices.json", encoding="utf-8") as f:
     CATALOGO_INDICES = json.load(f)
@@ -148,24 +143,6 @@ URL_BCB  = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{codigo}/dados"
 URL_IPEA = "https://www.ipeadata.gov.br/api/odata4/ValoresSerie(SERCODIGO='{codigo}')"
 
 
-class SemDadosAinda(Exception):
-    """Janela sem dados publicados no ano corrente (ausência legítima)."""
-
-
-def chamar(url, params=None, tentativas=6):
-    """GET com novas tentativas para 304 (sem corpo, instabilidade do servidor), 429 e 5xx."""
-    for i in range(tentativas):
-        r = requests.get(url, params=params, timeout=60)
-        if r.status_code in (304, 429) or r.status_code >= 500:
-            espera = min(2 ** i, 30)
-            print(f"    {r.status_code}: nova tentativa em {espera}s")
-            time.sleep(espera)
-            continue
-        return r
-    r.raise_for_status()
-    return r
-
-
 def gravar(destino, conteudo):
     """Grava bytes na landing (criando as pastas) e devolve o caminho."""
     os.makedirs(os.path.dirname(destino), exist_ok=True)
@@ -176,36 +153,17 @@ def gravar(destino, conteudo):
 
 def extrair_bcb(cfg, ano):
     """Uma consulta por índice e ano. Devolve (arquivo, registros)."""
-    fim = min(date(ano, 12, 31), HOJE)   # no ano corrente, a janela termina hoje (sem datas futuras)
-    params = {"formato": "json", "dataInicial": f"01/01/{ano}", "dataFinal": fim.strftime("%d/%m/%Y")}
-    r = chamar(URL_BCB.format(codigo=cfg["codigo"]), params)
-
-    if r.status_code == 404 and "Value(s) not found" in r.text:
-        if ano == HOJE.year:
-            raise SemDadosAinda(f"{cfg['chave']} {ano}: sem dados publicados ainda")
-        raise RuntimeError(f"{cfg['chave']} {ano}: ano encerrado sem dados (404)")
-    if r.status_code != 200 or not r.content:
-        raise RuntimeError(f"{cfg['chave']} {ano}: resposta {r.status_code} sem corpo")
-
-    registros = r.json()
-    if not isinstance(registros, list) or not registros:
-        raise RuntimeError(f"{cfg['chave']} {ano}: resposta 200 sem registros")
-
-    destino = f"{LANDING}/{cfg['chave']}/ano={ano}/extracao={EXTRACAO}.json"
+    r = lib.chamar(URL_BCB.format(codigo=cfg["codigo"]), lib.janela_bcb(ano, HOJE))
+    registros = lib.registros_bcb(r, cfg["chave"], ano, HOJE.year)
+    destino = lib.caminho_landing(LANDING, cfg["chave"], EXTRACAO, ano)
     return gravar(destino, r.content), len(registros)
 
 
 def extrair_ipea(cfg):
     """A série completa a cada extração. Devolve (arquivo, registros)."""
-    r = chamar(URL_IPEA.format(codigo=cfg["codigo"]))
-    if r.status_code != 200 or not r.content:
-        raise RuntimeError(f"{cfg['chave']}: resposta {r.status_code} sem corpo")
-
-    registros = r.json().get("value") or []
-    if not registros:
-        raise RuntimeError(f"{cfg['chave']}: resposta 200 sem registros")
-
-    destino = f"{LANDING}/{cfg['chave']}/extracao={EXTRACAO}.json"
+    r = lib.chamar(URL_IPEA.format(codigo=cfg["codigo"]))
+    registros = lib.registros_ipea(r, cfg["chave"])
+    destino = lib.caminho_landing(LANDING, cfg["chave"], EXTRACAO)
     return gravar(destino, r.content), len(registros)
 
 
@@ -218,7 +176,7 @@ if EXTRAIR:
         try:
             arquivo, n = extrair_bcb(cfg, ano) if FONTE == "bcb" else extrair_ipea(cfg)
             resultado.append({"fatia": fatia, "situacao": "ok", "registros_api": n, "arquivo": arquivo})
-        except SemDadosAinda as e:
+        except lib.SemDadosAinda as e:
             resultado.append({"fatia": fatia, "situacao": "sem dados ainda", "registros_api": 0, "arquivo": None})
             print(f"  {e}")
         except Exception as e:
@@ -244,8 +202,7 @@ else:
 
 def contar_no_arquivo(caminho):
     with open(caminho, encoding="utf-8") as f:
-        corpo = json.load(f)
-    return len(corpo) if FONTE == "bcb" else len(corpo["value"])
+        return lib.contar_registros(json.load(f), FONTE)
 
 
 gravados = [r for r in resultado if r["arquivo"]]
@@ -314,15 +271,13 @@ print(f"Carga concluída em {TABELA}.")
 
 # COMMAND ----------
 
-from urllib.parse import unquote
-
 bronze = spark.table(TABELA)
 # bcb: uma linha por registro. ipea: o array "value" fica guardado como texto JSON (inferColumnTypes = false),
 # então a contagem converte o texto para array só aqui, sem alterar o dado gravado.
 registros = F.lit(1) if FONTE == "bcb" else F.size(F.from_json("value", "array<string>"))
 
 # _metadata.file_path pode vir com prefixo "dbfs:" e com caracteres codificados (ex.: "=" como "%3D")
-por_arquivo = {unquote(r["_arquivo"]).removeprefix("dbfs:"): r["n"]
+por_arquivo = {lib.caminho_normalizado(r["_arquivo"]): r["n"]
                for r in bronze.groupBy("_arquivo").agg(F.sum(registros).alias("n")).collect()}
 
 faltando = [(r["fatia"], r["registros_api"], por_arquivo.get(r["arquivo"], 0))

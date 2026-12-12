@@ -26,7 +26,7 @@ Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e ou
 | Idempotência | **0 linhas** afetadas no 2º MERGE |
 | Qualidade | **3 regras** (R1 marca, R2 retira, R3 falha o Job) e **5 conferências** entre camadas que param o Job |
 | Job | **6 de 6 tarefas** concluídas em **3 min 9 s** |
-| Repositório | CI a cada push: ruff, validação e busca de segredos em todo o histórico do Git (gitleaks) |
+| Repositório | CI a cada push: ruff, **38 testes** da lógica pura (pytest), validação e busca de segredos em todo o histórico do Git (gitleaks) |
 | Resposta | **INCC-DI** é o índice que mais encarece: **6,74%** em 12 meses e **45,31%** em 5 anos |
 
 ---
@@ -190,7 +190,7 @@ A Bronze acumula todas as extrações (é o histórico); a Silver guarda só a v
 ```text
 indices-reajuste-contratos/
 ├── .github/workflows/
-│   └── validar.yml                  # CI: ruff, validação e gitleaks a cada push
+│   └── validar.yml                  # CI: ruff, pytest, validação e gitleaks a cada push
 ├── config/
 │   └── indices.json                 # catálogo de índices (fonte única)
 ├── docs/                            # site do GitHub Pages
@@ -200,7 +200,7 @@ indices-reajuste-contratos/
 ├── notebooks/
 │   ├── 00_contrato_apis.py          # sondagem das APIs (não grava nada)
 │   ├── 01_setup.py                  # catálogo, schemas e volumes
-│   ├── 02_bronze.py                 # API → landing → Bronze (Auto Loader); uma tarefa por fonte
+│   ├── 02_bronze.py                 # API → landing → Bronze (Auto Loader); usa src/reajuste_lib.py
 │   ├── 03_silver.py                 # contrato, regras de qualidade e MERGE idempotente
 │   ├── 04_gold.py                   # tabelas Gold, conferência com a Silver e a resposta
 │   └── 05_exportar_painel.py        # recorte da Gold em JSON para a calculadora
@@ -208,11 +208,15 @@ indices-reajuste-contratos/
 │   └── pipeline_reajuste.job.yml    # Job: 6 tarefas, parâmetros e agendamento
 ├── scripts/
 │   └── validar_repositorio.py       # validação sem Databricks: catálogo, bundle, painel e segredos
+├── src/
+│   └── reajuste_lib.py              # lógica pura (anos, nome do arquivo, novas tentativas, respostas das APIs, regex)
+├── tests/
+│   └── test_reajuste_lib.py         # testes da lógica pura, sem Spark e sem rede
 ├── .gitattributes                   # YAML do bundle e calculadora contam nas linguagens do GitHub
 ├── .gitignore
 ├── databricks.yml                   # configuração do bundle (target dev)
 ├── LICENSE                          # licença MIT
-├── pyproject.toml                   # configuração do ruff (lint do Python)
+├── pyproject.toml                   # configuração do ruff (lint) e do pytest
 ├── requirements-dev.txt             # ferramentas da validação, com versões fixas
 └── README.md
 ```
@@ -248,6 +252,7 @@ Para validar o repositório sem o Databricks (o mesmo que o CI roda):
 ```text
 pip install -r requirements-dev.txt
 ruff check .
+pytest
 python scripts/validar_repositorio.py
 ```
 
@@ -277,7 +282,7 @@ No target `dev`, o bundle aplica o prefixo `[dev <usuário>]` ao Job e pausa o a
 | Comando com caminho `/Workspace/...` falha no Git Bash | O Git Bash converte caminhos iniciados por `/` em caminhos do Windows | Use o PowerShell |
 | O agendamento diário não dispara | No target `dev` (modo development), o bundle pausa o agendamento | Comportamento esperado: rode com `bundle run`. Para agendar de verdade, crie um target sem `mode: development` |
 | Uma nova execução não começa | `max_concurrent_runs: 1`: já existe uma execução em andamento | Espere a execução atual terminar |
-| O selo "Validar repositório" fica vermelho | O ruff, a validação ou o gitleaks encontrou um problema | Rode `ruff check .` e `python scripts/validar_repositorio.py` na sua máquina: a mensagem diz o arquivo e o problema. Se foi o gitleaks, o log do CI mostra o arquivo e o commit (com o segredo mascarado): troque a credencial exposta e só depois limpe o histórico |
+| O selo "Validar repositório" fica vermelho | O ruff, um teste, a validação ou o gitleaks encontrou um problema | Rode `ruff check .`, `pytest` e `python scripts/validar_repositorio.py` na sua máquina: a mensagem diz o arquivo e o problema. Se foi o gitleaks, o log do CI mostra o arquivo e o commit (com o segredo mascarado): troque a credencial exposta e só depois limpe o histórico |
 
 ## 🏅 Camadas
 
@@ -360,6 +365,7 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | **Gold × Silver** | `assert_true` por índice: observações, meses, janelas de 12 meses e anos | 10 índices conferidos, todos fecham |
 | **Gold × painel.json** | Pontos exportados = meses da Gold + mês-base de cada série mensal; anos = anos completos da Gold; mesmos índices | O Job falha se o JSON não bater com a Gold |
 | **Idempotência** | MERGE por chave com condição de versão; só chaves novas ou alteradas entram no MERGE | 2º MERGE: **0 linhas** afetadas; Job com `extrair=nao`: 0 chaves novas ou alteradas |
+| **Lógica testada** | `pytest` a cada push: janela de anos, nome do arquivo com data e hora, novas tentativas (`304`, `429`, `5xx`), regras de resposta das APIs e expressões regulares da Silver, com APIs simuladas | 38 testes; um teste refaz o erro de 10/12/2026 (duas execuções no mesmo dia) e falharia se ele voltasse |
 | **Repositório consistente** | CI a cada push: ruff no Python; catálogo, Job (cada tarefa aponta para um notebook que existe), dados da calculadora e busca de tokens nos arquivos atuais | Selo "Validar repositório" no topo deste README |
 | **Nenhum segredo no histórico** | gitleaks no CI varre todos os commits, não só os arquivos atuais (versão fixa, com o SHA-256 do binário conferido antes de rodar) | O CI falha se encontrar uma credencial em qualquer commit |
 | **Erro nunca vira zero** | Resposta sem corpo ou vazia é falha, não "nenhum dado"; `404` só é aceito como "ainda sem dados" no ano corrente | Falhas reais param a extração com a lista das fatias afetadas |
@@ -423,6 +429,7 @@ Em contrato, o índice vira dinheiro. Num contrato de R$ 1 milhão, cada 0,1 pon
 | Filtro de mudanças antes do MERGE | Sem ele, um MERGE sem alterações ainda reescrevia todos os arquivos da tabela |
 | `DECIMAL(18,8)` para valores | Acumulações por multiplicação sem erro de ponto flutuante; cobre as 7 casas do euro |
 | Ranking só com anos completos | A defasagem de publicação deixa o ano corrente com meses diferentes por índice |
+| Lógica pura em `src/reajuste_lib.py`, fora dos notebooks | Pode ser testada no CI sem Spark e sem Databricks; os notebooks só orquestram e importam dela |
 | SQL portável (sem `QUALIFY`) | O mesmo código roda no Databricks e no Spark aberto usado nos testes locais |
 | Calculadora estática lendo um JSON exportado | Sem servidor e sem custo; os dados mudam uma vez por mês, então um arquivo atualizado pelo Job basta |
 | Pesos da fórmula digitados pelo analista | Os pesos são definidos em cada edital; a página valida a soma e mostra o cálculo passo a passo para conferência |
