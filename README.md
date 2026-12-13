@@ -39,8 +39,7 @@ Base de índices de reajuste de contratos (IPCA, IGP-M, INCC, ICTI, câmbio e ou
 - [📚 Catálogo de índices](#-catálogo-de-índices)
 - [🧱 Arquitetura](#-arquitetura)
 - [📂 Estrutura do repositório](#-estrutura-do-repositório)
-- [📋 Pré-requisitos](#-pré-requisitos)
-- [🚀 Início rápido](#-início-rápido)
+- [🚀 Passo a passo: do clone à calculadora](#-passo-a-passo-do-clone-à-calculadora)
 - [🔧 Parâmetros](#-parâmetros)
 - [🚧 Onde pode travar (e o que fazer)](#-onde-pode-travar-e-o-que-fazer)
 - [🏅 Camadas](#-camadas)
@@ -221,33 +220,81 @@ indices-reajuste-contratos/
 └── README.md
 ```
 
-## 📋 Pré-requisitos
+## 🚀 Passo a passo: do clone à calculadora
 
-- Conta no **Databricks Free Edition** (serverless).
-- **Databricks CLI** 0.218 ou mais nova, com um perfil configurado (`databricks auth login`). O endereço do workspace vem do perfil e não fica no repositório.
-- Nenhuma chave de API: as duas fontes são públicas.
+Qualquer pessoa reproduz o projeto na própria conta gratuita do **Databricks Free Edition**, sem cartão de crédito e sem chave de API (as duas fontes são públicas).
 
-## 🚀 Início rápido
+### 1. Pré-requisitos
+
+- Conta no [Databricks Free Edition](https://www.databricks.com/learn/free-edition) (serverless).
+- [Git](https://git-scm.com/).
+- [Databricks CLI](https://docs.databricks.com/aws/en/dev-tools/cli/install) 0.218 ou mais nova:
 
 ```text
-# 1. Validar e publicar o bundle (cria o Job no workspace)
-databricks bundle validate -p <perfil>
-databricks bundle deploy -p <perfil>
+# Windows (PowerShell; depois, abra um terminal novo)
+winget install Databricks.DatabricksCLI
 
-# 2. Rodar o pipeline completo (padrões: anos=recentes, extrair=sim)
-databricks bundle run pipeline_reajuste -p <perfil>
-
-# 3. Carga histórica completa (primeira execução)
-databricks bundle run pipeline_reajuste -p <perfil> --params anos=2016-2026
-
-# 4. Reprocessar sem chamar as APIs (prova de idempotência)
-databricks bundle run pipeline_reajuste -p <perfil> --params extrair=nao
-
-# 5. Atualizar os dados da calculadora (depois de uma execução do Job)
-databricks fs cp dbfs:/Volumes/reajuste/gold/exportacoes/painel.json docs/data/painel.json -p <perfil> --overwrite
+# macOS (Homebrew)
+brew install databricks/tap/databricks
 ```
 
-Para validar o repositório sem o Databricks (o mesmo que o CI roda):
+- Python 3.12 (opcional): só para validar o repositório sem o Databricks (passo 8).
+
+### 2. Clonar o repositório
+
+```text
+git clone https://github.com/LuisFernandoLFAM/indices-reajuste-contratos.git
+cd indices-reajuste-contratos
+```
+
+### 3. Entrar na sua conta Databricks
+
+```text
+databricks auth login --host https://<seu-workspace>.cloud.databricks.com -p <perfil>
+databricks current-user me -p <perfil>
+```
+
+O endereço do workspace e o login ficam no arquivo `~/.databrickscfg` da sua máquina: nenhum endereço ou token entra no repositório.
+
+### 4. Validar e publicar o bundle
+
+```text
+databricks bundle validate -p <perfil>
+databricks bundle deploy -p <perfil>
+```
+
+O `deploy` envia notebooks, configuração e `src/` para o workspace e cria o Job `[dev <usuário>] pipeline_reajuste`. Nada roda ainda. No target `dev`, o agendamento diário (9h, horário de Brasília) fica pausado.
+
+### 5. Primeira execução: carga histórica
+
+```text
+databricks bundle run pipeline_reajuste -p <perfil> --params anos=2016-2026
+```
+
+A tarefa `setup` cria o catálogo `reajuste`, os schemas e os volumes; depois vêm Bronze, Silver, Gold e o `painel.json`. Se alguma conferência não fechar, o Job para com a mensagem do problema (veja [Onde pode travar](#-onde-pode-travar-e-o-que-fazer)).
+
+### 6. Conferir a idempotência
+
+```text
+databricks bundle run pipeline_reajuste -p <perfil> --params extrair=nao
+```
+
+Reprocessa só o que já está na landing, sem chamar as APIs: o Job exige que o 2º MERGE da Silver afete 0 linhas.
+
+Depois da carga histórica, o dia a dia é só `databricks bundle run pipeline_reajuste -p <perfil>` (padrões: `anos=recentes`, `extrair=sim`).
+
+### 7. Atualizar os dados da calculadora
+
+```text
+databricks fs cp dbfs:/Volumes/reajuste/gold/exportacoes/painel.json docs/data/painel.json -p <perfil> --overwrite
+git add docs/data/painel.json
+git commit -m "Dados da calculadora atualizados"
+git push
+```
+
+O GitHub Pages publica a calculadora (`docs/index.html`) em cerca de 1 minuto. Num fork, ative antes em **Settings → Pages**: branch `main`, pasta `/docs`.
+
+### 8. Validar o repositório sem o Databricks (o mesmo que o CI roda)
 
 ```text
 pip install -r requirements-dev.txt
@@ -255,8 +302,6 @@ ruff check .
 pytest
 python scripts/validar_repositorio.py
 ```
-
-No target `dev`, o bundle aplica o prefixo `[dev <usuário>]` ao Job e pausa o agendamento diário (9h, horário de Brasília).
 
 ## 🔧 Parâmetros
 
@@ -277,7 +322,7 @@ No target `dev`, o bundle aplica o prefixo `[dev <usuário>]` ao Job e pausa o a
 | `Arquivos incompletos na Bronze (fatia, API, Bronze)` | Um arquivo da landing foi sobrescrito ou editado depois de carregado, e o Auto Loader não relê arquivo já processado | Não edite arquivos da landing. Rode o Job com `extrair=sim`: a nova extração grava um arquivo novo, com data e hora no nome |
 | `R3: N mês(es) faltando nas séries [...]`, e a Silver não é gravada | A API deixou de devolver um mês, ou um ano não foi extraído | Consulte `silver.qualidade_execucoes` e rode o Job com `anos=<ano do mês faltando>` |
 | `exportar_painel` falha com `JSON com N pontos mensais; a Gold tem M` | O recorte exportado não bate com a Gold (por exemplo, índice novo no catálogo ainda sem dados) | Confira se o índice novo chegou à Silver e rode o Job completo |
-| A calculadora mostra dados antigos | A cópia do `painel.json` para o repositório é manual | Rode o passo 5 do [Início rápido](#-início-rápido) e faça commit de `docs/data/painel.json`; o GitHub Pages publica em cerca de 1 minuto |
+| A calculadora mostra dados antigos | A cópia do `painel.json` para o repositório é manual | Rode o [passo 7 do passo a passo](#7-atualizar-os-dados-da-calculadora): copia o arquivo, faz commit e o GitHub Pages publica em cerca de 1 minuto |
 | `bundle deploy` ou `bundle run` pede o host ou falha na autenticação | Perfil da CLI ausente ou com login vencido | `databricks auth login -p <perfil>` e repita o comando com `-p <perfil>` |
 | Comando com caminho `/Workspace/...` falha no Git Bash | O Git Bash converte caminhos iniciados por `/` em caminhos do Windows | Use o PowerShell |
 | O agendamento diário não dispara | No target `dev` (modo development), o bundle pausa o agendamento | Comportamento esperado: rode com `bundle run`. Para agendar de verdade, crie um target sem `mode: development` |
