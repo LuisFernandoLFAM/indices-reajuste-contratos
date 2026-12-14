@@ -216,3 +216,23 @@ def test_ipea_devolve_o_campo_value():
 def test_ipea_resposta_vazia_e_falha(resposta):
     with pytest.raises(RuntimeError):
         lib.registros_ipea(resposta, "icti")
+
+
+# ---------------------------------------------------------------- leitura incremental da Silver
+
+
+def test_sem_marca_le_a_bronze_inteira():
+    # Primeira carga ou reprocessar = sim
+    assert lib.filtro_incremental(None) == "true"
+
+
+def test_com_marca_le_so_o_que_chegou_depois():
+    assert lib.filtro_incremental("2026-12-12 02:13:30.123456") == "_carregado_em > TIMESTAMP'2026-12-12 02:13:30.123456'"
+    assert lib.filtro_incremental("2026-12-12 02:13:30") == "_carregado_em > TIMESTAMP'2026-12-12 02:13:30'"
+
+
+@pytest.mark.parametrize("marca", ["", "12/12/2026 02:13:30", "2026-12-12' OR '1'='1", "2026-12-12"])
+def test_marca_fora_do_formato_e_recusada(marca):
+    # A marca entra num texto SQL: só passa no formato exato de data e hora
+    with pytest.raises(ValueError):
+        lib.filtro_incremental(marca)

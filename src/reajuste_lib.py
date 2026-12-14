@@ -5,6 +5,7 @@ Nada neste módulo lê widgets, grava arquivos ou chama o Spark: tudo o que depe
 (data de hoje, função de GET, espera) chega por parâmetro, para poder ser testado.
 """
 
+import re
 import time
 from datetime import date, datetime
 from urllib.parse import unquote
@@ -118,6 +119,19 @@ def caminho_landing(landing, chave, extracao, ano=None):
 def contar_registros(corpo, fonte):
     """Registros de um arquivo da landing: um array no Banco Central, o campo "value" no Ipeadata."""
     return len(corpo) if fonte == "bcb" else len(corpo["value"])
+
+
+def filtro_incremental(marca):
+    """Filtro SQL da leitura incremental da Bronze.
+
+    marca: último _carregado_em já processado pela Silver, como texto "AAAA-MM-DD HH:MM:SS[.ffffff]",
+    ou None (primeira carga ou reprocessamento), quando a Bronze inteira é lida.
+    """
+    if marca is None:
+        return "true"
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?", marca):
+        raise ValueError(f"marca de carga inválida: {marca!r}")
+    return f"_carregado_em > TIMESTAMP'{marca}'"
 
 
 def caminho_normalizado(caminho):

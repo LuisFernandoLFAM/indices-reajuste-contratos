@@ -172,8 +172,9 @@ reajuste                          catálogo
 │   └── ipea_raw                  1 linha por arquivo extraído · 3 linhas
 ├── silver
 │   ├── indices_valores           1 linha por índice × data · 6.534 linhas
-│   ├── indices_rejeitados        linhas retiradas pela R2, com o motivo · 0 linhas
-│   └── qualidade_execucoes       resultado das regras em cada execução · 18 linhas
+│   ├── indices_rejeitados        histórico das linhas retiradas pela R2, com o motivo · 0 linhas
+│   ├── qualidade_execucoes       resultado das regras em cada execução · 18 linhas
+│   └── controle_carga            marca da leitura incremental: 1 linha por fonte e execução (criada depois desta contagem)
 └── gold
     ├── dim_indices               1 linha por índice · 10 linhas
     ├── indice_mensal             1 linha por índice × mês (número-índice) · 1.307 linhas
@@ -310,6 +311,7 @@ python scripts/validar_repositorio.py
 | `catalogo` | Job | `reajuste` | Catálogo do Unity Catalog (permite outro em um ambiente de teste) |
 | `anos` | Job | `recentes` | Janela de extração do Banco Central: `recentes` (ano corrente, mais o anterior em janeiro e fevereiro), um ano (`2025`) ou intervalo (`2016-2026`) |
 | `extrair` | Job | `sim` | `nao` pula as APIs e processa só o que já está na landing |
+| `reprocessar` | Job | `nao` | `sim` faz a Silver ignorar a marca da última carga e ler a Bronze inteira (recuperação e conferência completa) |
 | `fonte` | Tarefa (`bronze_*`) | `bcb` / `ipea` | Define API, pasta da landing, tabela e checkpoint |
 | `indice` | Tarefa (`bronze_*`) | `todos` | Permite reprocessar um único índice |
 | `prova_idempotencia` | Tarefa (`silver`) | `sim` | Executa o MERGE uma segunda vez e exige 0 linhas afetadas |
@@ -408,7 +410,7 @@ O número-índice acumula as variações mensais com `exp(sum(ln(1 + v)))` numa 
 | --- | --- | --- |
 | **Landing × API** | Cada arquivo é relido do volume e a contagem comparada com a resposta da API | 100 arquivos conferidos na carga inicial |
 | **Landing × Bronze** | Registros por arquivo na tabela = registros da API | Todos os arquivos da execução completos |
-| **Silver × Bronze** | Chaves da Bronze = fora do escopo + rejeitadas + Silver | 6.570 = 36 + 0 + 6.534 (execução de 10/12/2026) |
+| **Silver × Bronze** | Por lote: chaves lidas = fora do escopo + rejeitadas + aceitas, e nenhuma aceita fora da Silver. Com `reprocessar=sim`, também o balanço da tabela inteira | 6.570 = 36 + 0 + 6.534 (balanço completo, execução de 10/12/2026) |
 | **Gold × Silver** | `assert_true` por índice: observações, meses, janelas de 12 meses e anos | 10 índices conferidos, todos fecham |
 | **Gold × painel.json** | Pontos exportados = meses da Gold + mês-base de cada série mensal; anos = anos completos da Gold; mesmos índices | O Job falha se o JSON não bater com a Gold |
 | **Idempotência** | MERGE por chave com condição de versão; só chaves novas ou alteradas entram no MERGE | 2º MERGE: **0 linhas** afetadas; Job com `extrair=nao`: 0 chaves novas ou alteradas |
@@ -426,6 +428,7 @@ O Free Edition não cobra em dinheiro, mas todo processamento consome a cota di�
 
 | Decisão | O que evita | Medido no projeto |
 | --- | --- | --- |
+| Silver incremental: lê só as linhas da Bronze carregadas depois da última carga (`silver.controle_carga`) | Reler todas as extrações do histórico a cada execução | O volume lido acompanha o que chegou, não o histórico; a marca só avança depois de todas as conferências |
 | Filtro de mudanças antes do MERGE | Reescrever a tabela inteira quando nada mudou | No teste local, um MERGE sem mudanças copiava as 6.531 linhas da Silver; com o filtro, copia 0 (`numTargetRowsCopied` no `DESCRIBE HISTORY`) |
 | MERGE só com chaves novas ou alteradas | Regravar o histórico a cada execução | Execução de 10/12/2026 com 2 chaves novas: 1 arquivo de 2,8 KB escrito na Silver |
 | Janela `recentes` | Baixar 10 anos de histórico todo dia | A extração diária busca só o ano corrente (e o anterior em janeiro e fevereiro) |

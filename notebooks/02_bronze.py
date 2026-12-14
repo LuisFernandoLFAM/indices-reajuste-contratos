@@ -242,6 +242,9 @@ print(f"{len(gravados)} arquivo(s) conferido(s) contra a API.")
 
 from pyspark.sql import functions as F
 
+# Início desta carga: a conferência da seção 6 olha só as linhas carregadas a partir daqui (não a tabela inteira)
+INICIO_CARGA = spark.sql("SELECT date_format(current_timestamp(), 'yyyy-MM-dd HH:mm:ss.SSSSSS') AS t").first()["t"]
+
 fluxo = (spark.readStream.format("cloudFiles")
          .option("cloudFiles.format", "json")
          .option("multiLine", "true")
@@ -267,11 +270,12 @@ print(f"Carga concluída em {TABELA}.")
 # MAGIC ## 6 · Conferência landing × Bronze
 # MAGIC
 # MAGIC Cada arquivo gravado nesta execução precisa estar **inteiro** na tabela: a quantidade de registros na Bronze, por arquivo,
-# MAGIC tem de ser igual à da API. Em seguida, um resumo da tabela por índice.
+# MAGIC tem de ser igual à da API. Em seguida, um resumo desta carga por índice. As duas leituras olham só as linhas carregadas
+# MAGIC nesta execução (`_carregado_em` a partir do início da carga): como a Bronze é Delta, os arquivos antigos nem são lidos.
 
 # COMMAND ----------
 
-bronze = spark.table(TABELA)
+bronze = spark.table(TABELA).where(F.col("_carregado_em") >= F.lit(INICIO_CARGA).cast("timestamp"))
 # bcb: uma linha por registro. ipea: o array "value" fica guardado como texto JSON (inferColumnTypes = false),
 # então a contagem converte o texto para array só aqui, sem alterar o dado gravado.
 registros = F.lit(1) if FONTE == "bcb" else F.size(F.from_json("value", "array<string>"))

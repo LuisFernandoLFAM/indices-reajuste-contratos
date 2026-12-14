@@ -26,6 +26,13 @@
 # MAGIC **Valores negativos não são regra:** um índice de preços negativo é deflação, um dado válido, e fica na Silver.
 # MAGIC
 # MAGIC O resultado das regras em cada execução fica registrado em `silver.qualidade_execucoes`.
+# MAGIC
+# MAGIC ### Leitura incremental
+# MAGIC
+# MAGIC A Silver lê da Bronze **só as linhas carregadas depois da última carga concluída** (`_carregado_em` maior que a marca
+# MAGIC guardada em `silver.controle_carga`). O filtro vem antes de unir as fontes e, no Ipeadata, antes de abrir o JSON; como a
+# MAGIC Bronze é Delta, os arquivos antigos nem são lidos. Assim, o custo cresce com o que chegou de novo, não com o histórico
+# MAGIC de extrações. Com `reprocessar = sim`, a Bronze inteira é lida (recuperação e conferência completa).
 
 # COMMAND ----------
 
@@ -36,6 +43,7 @@
 # MAGIC | --- | --- | --- |
 # MAGIC | `catalogo` | `reajuste` | Permite outro catálogo em um ambiente de teste |
 # MAGIC | `prova_idempotencia` | `nao` | `sim` executa o `MERGE` uma segunda vez e exige 0 linhas afetadas (seção 9) |
+# MAGIC | `reprocessar` | `nao` | `sim` ignora a marca da última carga e lê a Bronze inteira |
 # MAGIC
 # MAGIC A periodicidade de cada índice (mensal ou diária) vem de `config/indices.json`, a mesma fonte usada pela Bronze.
 
@@ -49,9 +57,11 @@ from pyspark.sql import functions as F
 
 dbutils.widgets.text("catalogo", "reajuste")
 dbutils.widgets.dropdown("prova_idempotencia", "nao", ["sim", "nao"])
+dbutils.widgets.dropdown("reprocessar", "nao", ["sim", "nao"])
 
-CATALOGO  = dbutils.widgets.get("catalogo").strip()
-PROVA     = dbutils.widgets.get("prova_idempotencia") == "sim"
+CATALOGO    = dbutils.widgets.get("catalogo").strip()
+PROVA       = dbutils.widgets.get("prova_idempotencia") == "sim"
+REPROCESSAR = dbutils.widgets.get("reprocessar") == "sim"
 INICIO    = "2016-01-01"   # escopo: 10 anos completos (2016 a 2025) + o ano corrente
 
 BRONZE_BCB  = f"{CATALOGO}.bronze.bcb_raw"
@@ -59,6 +69,7 @@ BRONZE_IPEA = f"{CATALOGO}.bronze.ipea_raw"
 SILVER      = f"{CATALOGO}.silver.indices_valores"
 REJEITADOS  = f"{CATALOGO}.silver.indices_rejeitados"
 QUALIDADE   = f"{CATALOGO}.silver.qualidade_execucoes"
+CONTROLE    = f"{CATALOGO}.silver.controle_carga"
 
 
 def raiz_do_projeto():
@@ -73,12 +84,18 @@ with open(f"{raiz_do_projeto()}/config/indices.json", encoding="utf-8") as f:
 
 spark.createDataFrame([(c["chave"], c["periodicidade"]) for c in CATALOGO_INDICES],
                       "indice string, periodicidade string").createOrReplaceTempView("catalogo_indices")
-print(f"Silver: {SILVER}  |  {len(CATALOGO_INDICES)} índices no catálogo  |  prova de idempotência: {PROVA}")
+print(f"Silver: {SILVER}  |  {len(CATALOGO_INDICES)} índices no catálogo  |  prova de idempotência: {PROVA}"
+      f"  |  reprocessar: {REPROCESSAR}")
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## 2 · Leitura da Bronze em um formato único
+# MAGIC ## 2 · Lote novo da Bronze, em um formato único
+# MAGIC
+# MAGIC **Primeiro, o lote:** para cada fonte, a marca é o maior `_carregado_em` já processado (tabela `silver.controle_carga`).
+# MAGIC O lote são as linhas da Bronze com `_carregado_em` depois da marca. Sem marca (primeira carga) ou com `reprocessar = sim`,
+# MAGIC o lote é a Bronze inteira. A marca só avança no fim da seção 9, depois de todas as conferências: se algo falhar,
+# MAGIC a próxima execução lê o mesmo lote de novo.
 # MAGIC
 # MAGIC As duas fontes chegam em formatos diferentes. Esta etapa produz uma visão com as mesmas colunas para ambas:
 # MAGIC
@@ -102,7 +119,40 @@ print(f"Silver: {SILVER}  |  {len(CATALOGO_INDICES)} índices no catálogo  |  p
 # As expressões regulares ficam em src/reajuste_lib.py, testadas no CI: índice e data de extração (só a data)
 # e versão (data e hora). Como texto, "2026-12-10" < "2026-12-10_174012": a ordem vale entre os dois formatos.
 sys.path.insert(0, f"{raiz_do_projeto()}/src")
+import reajuste_lib as lib
 from reajuste_lib import RE_EXTRACAO, RE_INDICE, RE_VERSAO
+
+spark.sql(f"""
+  CREATE TABLE IF NOT EXISTS {CONTROLE} (
+    execucao_em  TIMESTAMP COMMENT 'Momento da execução da Silver',
+    fonte        STRING    COMMENT 'bcb ou ipea',
+    modo         STRING    COMMENT 'incremental ou completo (reprocessar = sim, ou primeira carga)',
+    lido_desde   TIMESTAMP COMMENT 'Marca anterior: só entraram linhas da Bronze com _carregado_em depois dela (nula = Bronze inteira)',
+    lido_ate     TIMESTAMP COMMENT 'Maior _carregado_em lido; vira a marca da próxima execução',
+    linhas_lidas BIGINT    COMMENT 'Linhas da Bronze lidas nesta execução'
+  ) USING DELTA
+  COMMENT 'Controle da leitura incremental da Silver: uma linha por fonte e execução concluída.'
+""")
+
+
+def marca_da_ultima_carga(fonte):
+    """Maior _carregado_em já processado para a fonte, como texto no fuso da sessão (None se nunca houve carga)."""
+    return spark.sql(f"""
+      SELECT date_format(max(lido_ate), 'yyyy-MM-dd HH:mm:ss.SSSSSS') AS marca FROM {CONTROLE} WHERE fonte = '{fonte}'
+    """).first()["marca"]
+
+
+BRONZES = {"bcb": BRONZE_BCB, "ipea": BRONZE_IPEA}
+MARCAS  = {f: None if REPROCESSAR else marca_da_ultima_carga(f) for f in BRONZES}
+for fonte, tabela in BRONZES.items():
+    spark.sql(f"CREATE OR REPLACE TEMP VIEW lote_{fonte} AS SELECT * FROM {tabela} WHERE {lib.filtro_incremental(MARCAS[fonte])}")
+
+LIDAS = {f: spark.table(f"lote_{f}").count() for f in BRONZES}
+TOTAL = {f: spark.table(t).count() for f, t in BRONZES.items()}   # count(*) em Delta usa só as estatísticas
+# Completo só quando as duas fontes são lidas inteiras (o balanço da tabela inteira só vale nesse caso)
+MODO  = "completo" if not any(MARCAS.values()) else "incremental"
+for f in BRONZES:
+    print(f"{f}: {LIDAS[f]:,} de {TOTAL[f]:,} linhas da Bronze lidas (marca anterior: {MARCAS[f] or 'nenhuma'})".replace(",", "."))
 
 ESQUEMA_IPEA = "array<struct<SERCODIGO:string, VALDATA:string, VALVALOR:string>>"
 
@@ -116,7 +166,7 @@ spark.sql(f"""
          regexp_extract(_arquivo, '{RE_VERSAO}', 1)          AS versao_extracao,
          _arquivo,
          _carregado_em
-  FROM {BRONZE_BCB}
+  FROM lote_bcb
   UNION ALL
   SELECT 'ipea',
          regexp_extract(_arquivo, '{RE_INDICE}', 1),
@@ -126,7 +176,7 @@ spark.sql(f"""
          regexp_extract(_arquivo, '{RE_VERSAO}', 1),
          _arquivo,
          _carregado_em
-  FROM {BRONZE_IPEA}
+  FROM lote_ipea
   LATERAL VIEW explode(from_json(value, '{ESQUEMA_IPEA}')) registros AS registro
 """)
 
@@ -152,14 +202,15 @@ display(spark.sql("""
 # MAGIC **Motivo:** o IPCA tem histórico desde 1980, mas o ICTI começa em 2013. A partir de 2016, os 10 índices têm a mesma janela
 # MAGIC de 10 anos completos, e qualquer comparação entre eles na Gold usa o mesmo período.
 # MAGIC
-# MAGIC A tabela abaixo mostra, por índice, quantas chaves (índice × data) existem na Bronze, quantas ficam fora do escopo e quantas entram.
+# MAGIC A tabela abaixo mostra, por índice, quantas chaves (índice × data) existem no lote lido da Bronze, quantas ficam fora do escopo
+# MAGIC e quantas entram. No modo completo, o lote é a Bronze inteira.
 # MAGIC Pela forma como a extração foi feita, só o ICTI tem dados anteriores a 2016 (a API do Ipeadata devolve sempre a série completa).
 
 # COMMAND ----------
 
 display(spark.sql(f"""
   SELECT indice,
-         count(DISTINCT data)                                        AS chaves_bronze,
+         count(DISTINCT data)                                        AS chaves_lote,
          count(DISTINCT CASE WHEN data <  DATE'{INICIO}' THEN data END) AS fora_do_escopo,
          count(DISTINCT CASE WHEN data >= DATE'{INICIO}' THEN data END) AS no_escopo
   FROM bronze_unificada GROUP BY indice ORDER BY indice
@@ -170,7 +221,8 @@ display(spark.sql(f"""
 # MAGIC %md
 # MAGIC ## 4 · Última extração de cada chave
 # MAGIC
-# MAGIC A Bronze guarda **todas** as extrações: o mesmo IPCA de março de 2026 aparece uma vez por dia em que o ano de 2026 foi extraído.
+# MAGIC A Bronze guarda **todas** as extrações: o mesmo IPCA de março de 2026 aparece uma vez por dia em que o ano de 2026 foi extraído
+# MAGIC (e o lote pode trazer mais de uma extração, se a Bronze rodou mais de uma vez desde a última carga da Silver).
 # MAGIC O `MERGE` exige uma única linha de origem por chave; por isso, para cada (índice, data), fica só a extração mais recente
 # MAGIC (`row_number()` ordenado por `versao_extracao`, a data e hora do nome do arquivo, e, no empate, pela hora de carga).
 
@@ -186,7 +238,7 @@ spark.sql(f"""
   ) WHERE ordem = 1
 """)
 
-print(f"{spark.table('ultima_extracao').count():,} chaves (índice × data) no escopo".replace(",", "."))
+print(f"{spark.table('ultima_extracao').count():,} chaves (índice × data) do lote no escopo".replace(",", "."))
 
 # COMMAND ----------
 
@@ -194,7 +246,7 @@ print(f"{spark.table('ultima_extracao').count():,} chaves (índice × data) no e
 # MAGIC ## 5 · Regras R1 e R2
 # MAGIC
 # MAGIC - **R2 (retira):** `try_cast` devolve nulo quando o texto não é um número válido, em vez de falhar. As linhas com valor nulo
-# MAGIC   depois da conversão saem da Silver e vão para `silver.indices_rejeitados`, que é reescrita a cada execução com as rejeições atuais.
+# MAGIC   depois da conversão saem da Silver e vão para `silver.indices_rejeitados`, o histórico das rejeições (uma linha por rejeição e execução).
 # MAGIC - **R1 (marca):** `mes_fechado` é verdadeiro quando o mês de referência já terminou. A Selic acumulada do mês corrente, por exemplo,
 # MAGIC   chega parcial e muda até o fim do mês; o dólar do mês corrente ainda não fecha uma média mensal.
 
@@ -210,20 +262,29 @@ spark.sql("""
 """)
 
 spark.sql(f"""
-  CREATE OR REPLACE TABLE {REJEITADOS}
-  USING DELTA
-  COMMENT 'Linhas retiradas da Silver pela regra R2 (valor que não converte para número). Reescrita a cada execução.'
-  AS SELECT indice, data, valor_texto, 'valor não converte para número' AS motivo, data_extracao, _arquivo,
-            current_timestamp() AS registrado_em
-     FROM convertida WHERE valor IS NULL
+  CREATE TABLE IF NOT EXISTS {REJEITADOS} (
+    indice        STRING,
+    data          DATE,
+    valor_texto   STRING,
+    motivo        STRING,
+    data_extracao DATE,
+    _arquivo      STRING,
+    registrado_em TIMESTAMP
+  ) USING DELTA
+""")
+spark.sql(f"COMMENT ON TABLE {REJEITADOS} IS 'Histórico das linhas retiradas da Silver pela regra R2 (valor que não converte para número).'")
+spark.sql(f"""
+  INSERT INTO {REJEITADOS} (indice, data, valor_texto, motivo, data_extracao, _arquivo, registrado_em)
+  SELECT indice, data, valor_texto, 'valor não converte para número', data_extracao, _arquivo, current_timestamp()
+  FROM convertida WHERE valor IS NULL
 """)
 
 spark.sql("CREATE OR REPLACE TEMP VIEW fonte_silver AS SELECT * FROM convertida WHERE valor IS NOT NULL")
 
 r1 = spark.sql("SELECT count(*) AS n FROM fonte_silver WHERE NOT mes_fechado").first()["n"]
-r2 = spark.table(REJEITADOS).count()
-print(f"R1 · linhas de mês ainda não encerrado (marcadas): {r1}")
-print(f"R2 · linhas com valor não numérico (retiradas):   {r2}")
+r2 = spark.sql("SELECT count(*) AS n FROM convertida WHERE valor IS NULL").first()["n"]
+print(f"R1 · linhas do lote de mês ainda não encerrado (marcadas): {r1}")
+print(f"R2 · linhas do lote com valor não numérico (retiradas):   {r2}")
 display(spark.sql("SELECT indice, data, valor, data_extracao FROM fonte_silver WHERE NOT mes_fechado ORDER BY indice, data"))
 
 # COMMAND ----------
@@ -232,12 +293,13 @@ display(spark.sql("SELECT indice, data, valor, data_extracao FROM fonte_silver W
 # MAGIC ## 6 · Regra R3 e registro da qualidade
 # MAGIC
 # MAGIC **R3 (falha o Job):** para cada série **mensal**, os meses presentes entre o primeiro e o último precisam ser contínuos.
+# MAGIC A conferência olha o **resultado da carga**: as chaves que já estão na Silver mais as chaves aceitas do lote.
 # MAGIC A conta é: meses esperados = `months_between(último, primeiro) + 1`; meses faltando = esperados − presentes.
 # MAGIC
 # MAGIC Séries diárias ficam fora da R3: dias úteis variam (feriados), e uma lacuna não afeta a média mensal do câmbio.
 # MAGIC
-# MAGIC **Interação entre R2 e R3:** a R3 é verificada depois da R2. Se um valor ilegível for retirado de uma série **mensal**,
-# MAGIC o mês fica vazio e a R3 falha o Job. Esse efeito é intencional: um mês sem valor quebra o número-índice da mesma forma
+# MAGIC **Interação entre R2 e R3:** a R3 é verificada depois da R2. Se um valor ilegível for retirado de uma série **mensal**
+# MAGIC e o mês ainda não estiver na Silver, o mês fica vazio e a R3 falha o Job (se já estiver, o valor anterior continua valendo). Esse efeito é intencional: um mês sem valor quebra o número-índice da mesma forma
 # MAGIC que um mês ausente. Numa série **diária**, a R2 apenas retira a linha e o pipeline segue.
 # MAGIC
 # MAGIC Antes da falha, o resultado das três regras é gravado em `silver.qualidade_execucoes`. Assim, mesmo uma execução que falha
@@ -245,13 +307,17 @@ display(spark.sql("SELECT indice, data, valor, data_extracao FROM fonte_silver W
 
 # COMMAND ----------
 
-lacunas = spark.sql("""
-  SELECT f.indice,
-         CAST(months_between(max(f.data), min(f.data)) + 1 AS INT) AS meses_esperados,
-         count(DISTINCT f.data)                                    AS meses_presentes
-  FROM fonte_silver f JOIN catalogo_indices c ON f.indice = c.indice
+# Resultado da carga = chaves já na Silver + chaves aceitas do lote (na primeira carga, a Silver ainda não existe)
+silver_atual = (f"SELECT indice, data FROM {SILVER}" if spark.catalog.tableExists(SILVER)
+                else "SELECT indice, data FROM fonte_silver WHERE false")
+lacunas = spark.sql(f"""
+  WITH projecao AS ({silver_atual} UNION SELECT indice, data FROM fonte_silver)
+  SELECT p.indice,
+         CAST(months_between(max(p.data), min(p.data)) + 1 AS INT) AS meses_esperados,
+         count(DISTINCT p.data)                                    AS meses_presentes
+  FROM projecao p JOIN catalogo_indices c ON p.indice = c.indice
   WHERE c.periodicidade = 'mensal'
-  GROUP BY f.indice
+  GROUP BY p.indice
 """).withColumn("meses_faltando", F.col("meses_esperados") - F.col("meses_presentes"))
 
 display(lacunas.orderBy("indice"))
@@ -319,7 +385,7 @@ print(f"Tabela pronta: {SILVER}")
 # MAGIC | --- | --- |
 # MAGIC | Chave nova | Insere |
 # MAGIC | Chave existe, extração **mais nova** e **valor diferente** | Atualiza (ex.: a Selic parcial do mês corrente) |
-# MAGIC | Chave existe e o mês acabou de se encerrar (`mes_fechado` mudou) | Atualiza a marca |
+# MAGIC | Chave existe e o mês acabou de se encerrar (`mes_fechado` mudou) | Atualiza a marca (também para chaves fora do lote, com um `UPDATE` antes do `MERGE`) |
 # MAGIC | Chave existe e nada mudou | **Não toca na linha** |
 # MAGIC
 # MAGIC A última linha da tabela é o que garante a idempotência: rodar de novo com os mesmos dados afeta 0 linhas.
@@ -329,6 +395,13 @@ print(f"Tabela pronta: {SILVER}")
 # MAGIC Com o filtro, a execução diária só escreve o que realmente mudou.
 
 # COMMAND ----------
+
+# Meses que se encerraram desde a última carga, inclusive de chaves que não vieram no lote
+fechados = spark.sql(f"""
+  UPDATE {SILVER} SET mes_fechado = true, _atualizado_em = current_timestamp()
+  WHERE NOT mes_fechado AND date_trunc('MONTH', data) < date_trunc('MONTH', current_date())
+""").first()["num_affected_rows"]
+print(f"R1 · {fechados} linha(s) da Silver passaram a mês fechado")
 
 # Só entram no MERGE as chaves novas ou alteradas. Sem esse filtro, um MERGE sem mudanças
 # ainda reescreveria os arquivos da tabela a cada execução (numTargetRowsCopied = todas as linhas).
@@ -363,8 +436,12 @@ display(resultado_merge)
 # MAGIC %md
 # MAGIC ## 9 · Conferências e prova de idempotência
 # MAGIC
-# MAGIC **Silver × Bronze:** toda chave da Bronze precisa estar em um, e só um, destes destinos:
-# MAGIC fora do escopo, rejeitada pela R2 ou na Silver. A soma dos três tem de bater com as chaves distintas da Bronze.
+# MAGIC **Silver × Bronze (lote):** toda chave do lote precisa estar em um, e só um, destes destinos: fora do escopo,
+# MAGIC rejeitada pela R2 ou aceita. A soma dos três tem de bater com as chaves distintas do lote, e nenhuma chave aceita
+# MAGIC pode faltar na Silver depois do `MERGE`. No modo completo, vale também o balanço da tabela inteira: as linhas da Silver
+# MAGIC são exatamente as chaves aceitas da Bronze.
+# MAGIC
+# MAGIC **Marca da carga:** só depois de todas as conferências, uma linha por fonte vai para `silver.controle_carga`.
 # MAGIC
 # MAGIC **Idempotência:** com `prova_idempotencia = sim`, o `MERGE` roda uma segunda vez com a mesma origem, e a célula exige
 # MAGIC **0 linhas afetadas**. O `DESCRIBE HISTORY` mostra as últimas operações da tabela.
@@ -372,15 +449,26 @@ display(resultado_merge)
 # COMMAND ----------
 
 balanco = spark.sql(f"""
+  WITH lote    AS (SELECT DISTINCT indice, data FROM bronze_unificada),
+       aceitas AS (SELECT DISTINCT indice, data FROM fonte_silver)
   SELECT
-    (SELECT count(*) FROM (SELECT DISTINCT indice, data FROM bronze_unificada))                     AS chaves_bronze,
-    (SELECT count(*) FROM (SELECT DISTINCT indice, data FROM bronze_unificada WHERE data < DATE'{INICIO}')) AS fora_do_escopo,
-    (SELECT count(*) FROM {REJEITADOS})                                                             AS rejeitadas_r2,
-    (SELECT count(*) FROM {SILVER})                                                                 AS linhas_silver
-""").withColumn("bate", F.col("chaves_bronze") == F.col("fora_do_escopo") + F.col("rejeitadas_r2") + F.col("linhas_silver"))
+    (SELECT count(*) FROM lote)                                                     AS chaves_lote,
+    (SELECT count(*) FROM lote WHERE data < DATE'{INICIO}')                         AS fora_do_escopo,
+    (SELECT count(*) FROM (SELECT DISTINCT indice, data FROM convertida WHERE valor IS NULL)) AS rejeitadas_r2,
+    (SELECT count(*) FROM aceitas)                                                  AS aceitas,
+    (SELECT count(*) FROM aceitas a LEFT ANTI JOIN {SILVER} s
+       ON s.indice = a.indice AND s.data = a.data)                                  AS aceitas_fora_da_silver,
+    (SELECT count(*) FROM {SILVER})                                                 AS linhas_silver
+""").first()
 
-display(balanco)
-assert balanco.first()["bate"], "Silver × Bronze não fecha: chaves da Bronze ≠ fora do escopo + rejeitadas + Silver"
+display(spark.createDataFrame([balanco]))
+assert balanco["chaves_lote"] == balanco["fora_do_escopo"] + balanco["rejeitadas_r2"] + balanco["aceitas"], \
+    "Silver × Bronze não fecha: chaves do lote ≠ fora do escopo + rejeitadas + aceitas"
+assert balanco["aceitas_fora_da_silver"] == 0, \
+    f"{balanco['aceitas_fora_da_silver']} chave(s) aceita(s) do lote não estão na Silver"
+if MODO == "completo":
+    assert balanco["linhas_silver"] == balanco["aceitas"], \
+        "Silver × Bronze (completo) não fecha: linhas da Silver ≠ chaves aceitas da Bronze"
 
 if PROVA:
     segundo = spark.sql(SQL_MERGE).first()
@@ -390,3 +478,21 @@ if PROVA:
 
 display(spark.sql(f"DESCRIBE HISTORY {SILVER}")
         .select("version", "timestamp", "operation", "operationMetrics").limit(5))
+
+
+def literal_marca(marca):
+    return "CAST(NULL AS TIMESTAMP)" if marca is None else f"TIMESTAMP'{marca}'"
+
+
+# A marca avança só aqui, depois de todas as conferências. Lote vazio: a marca anterior continua valendo.
+spark.sql(f"""
+  INSERT INTO {CONTROLE} (execucao_em, fonte, modo, lido_desde, lido_ate, linhas_lidas)
+  SELECT current_timestamp(), fonte, '{MODO}', desde, coalesce(ate, desde), linhas FROM (
+    SELECT 'bcb'  AS fonte, {literal_marca(MARCAS['bcb'])}  AS desde,
+           (SELECT max(_carregado_em) FROM lote_bcb)  AS ate, {LIDAS['bcb']}  AS linhas
+    UNION ALL
+    SELECT 'ipea' AS fonte, {literal_marca(MARCAS['ipea'])} AS desde,
+           (SELECT max(_carregado_em) FROM lote_ipea) AS ate, {LIDAS['ipea']} AS linhas
+  )
+""")
+display(spark.sql(f"SELECT * FROM {CONTROLE} ORDER BY execucao_em DESC, fonte LIMIT 6"))

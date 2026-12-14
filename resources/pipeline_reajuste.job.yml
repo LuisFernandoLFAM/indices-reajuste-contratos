@@ -4,7 +4,7 @@ resources:
       name: pipeline_reajuste
       description: >-
         Índices de reajuste de contratos: extrai as séries do Banco Central (SGS) e do Ipeadata,
-        carrega na Bronze, consolida na Silver (MERGE idempotente e regras de qualidade) e recria a Gold.
+        carrega na Bronze, consolida na Silver (leitura incremental, MERGE idempotente e regras de qualidade) e recria a Gold.
 
       max_concurrent_runs: 1
 
@@ -21,6 +21,9 @@ resources:
           default: recentes
         - name: extrair
           default: sim
+        # sim: a Silver ignora a marca da última carga e lê a Bronze inteira (recuperação e conferência completa)
+        - name: reprocessar
+          default: nao
 
       tasks:
         - task_key: setup
